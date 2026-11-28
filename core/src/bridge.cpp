@@ -45,6 +45,8 @@ void write(Telemetry &t, Field f, int v) {
 bool Engine::request(size_t d, Field f, int v, Time now) {
     if (d >= device_count || !valid(f, v))
         return false;
+    if (f == Field::position && devices_[d].reported && devices_[d].reported->errors)
+        return false;
     auto &c = devices_[d].commands[static_cast<size_t>(f)];
     c = {next_token_++, f, v, now + command_lifetime, now, 0, Outcome::queued};
     return true;
@@ -103,7 +105,9 @@ bool Engine::observe(size_t d, const Telemetry &t, Time now, std::optional<Field
     for (auto &c : s.commands) {
         if (!pending(c))
             continue;
-        if (manual && c.field == *manual)
+        if (c.field == Field::position && t.errors)
+            c.outcome = Outcome::failed;
+        else if (manual && c.field == *manual)
             c.outcome = Outcome::superseded;
         else if (c.outcome == Outcome::sent && read(t, c.field) == c.value)
             c.outcome = Outcome::confirmed;
@@ -125,6 +129,7 @@ void Simulator::step(Engine &e, Time now) {
     for (size_t d = 0; d < device_count; ++d) {
         auto &flight = flights_[d];
         auto &f = faults[d];
+        values_[d].errors = f.errors;
         if (flight && !e.current(d, flight->command.token, now))
             flight.reset();
         if (flight && now >= flight->due) {
@@ -134,7 +139,7 @@ void Simulator::step(Engine &e, Time now) {
                 if (f.failures)
                     --f.failures;
                 e.failure(d, c.token, now);
-            } else if (!(f.hold_position && c.field == Field::position)) {
+            } else if (c.field != Field::position || (!f.hold_position && !f.errors)) {
                 write(values_[d], c.field, c.value);
             }
         }

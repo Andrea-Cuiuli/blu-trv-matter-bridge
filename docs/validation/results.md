@@ -73,7 +73,10 @@ Normal. [Battery health test](2026-11-28-battery-health.md)
 The S3 exposed the enrolled radiator's aggregate error as the standard Matter
 valve fault. The restart poll and an independent reconnect each returned zero
 errors, calibrated status and a 19% opening. HA showed General fault clear.
-Host tests covered fault assertion and clearance. [Valve fault test](2026-11-28-valve-fault.md)
+On the commissioned board, a simulated mounting fault rejected Open and Close
+on endpoint 3. Both succeeded after clearance. A fresh BLE read of the
+installed radiator confirmed an error mask of zero during the simulation.
+[Valve fault test](2026-11-28-valve-fault.md)
 
 ### Manual valve dial
 

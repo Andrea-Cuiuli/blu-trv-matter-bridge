@@ -23,8 +23,9 @@ struct Telemetry {
     int temperature = 2000; // Celsius * 100, no floating point conversion
     int setpoint = 2000;
     int position = 0;
-    int mode = 4;      // Matter Heat (4), Off (0); direct valve mode is separate
-    int battery = 100; // percent, Matter Power Source uses half-percent units
+    int mode = 4;       // Matter Heat (4), Off (0); direct valve mode is separate
+    int battery = 100;  // percent, Matter Power Source uses half-percent units
+    uint8_t errors = 0; // Shelly Errors register
 };
 struct State {
     std::optional<Telemetry> reported;
@@ -59,6 +60,7 @@ struct Faults {
     unsigned failures = 0;
     bool available = true;
     bool hold_position = false; // accept request without confirming physical motion
+    uint8_t errors = 0;
 };
 class Simulator {
   public:

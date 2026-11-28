@@ -77,6 +77,27 @@ that output from ordinary logs. `diag` also reports whether Wi-Fi is uninitializ
 The current simulator emits telemetry every 250 ms; it does not model Shelly's real
 advertisement timing, radio interference or battery consumption.
 
+### Test a valve fault in Home Assistant
+
+On the parent bridge device in HA, select **Re-interview device** if the
+four simulator valves predate fault support. Open the diagnostic **General
+fault** for **Simulated TRV 0** (valve endpoint 3). Use the S3 USB console
+for the following steps.
+
+1. Run `sim 0 errors 2` to inject Shelly's mounting-error bit into simulator
+   slot 0. Check that General fault shows a problem while the valve stays
+   available. `diag` should show `error_mask=2 general_fault=active` for that
+   slot. The other simulated valves have their own error registers.
+2. Run `sim_valve 0 40` and `sim_valve 0 0`. Both should return a
+   cluster-specific fault and leave the reported position at its prior value.
+3. Run `sim 0 errors 0`. Confirm General fault returns to OK. Check the
+   reported position before sending any new command.
+
+The `errors` argument accepts a decimal mask from 0 to 15. All four bits
+use the [enrolled radiator's error mapping](validation/2026-11-28-valve-fault.md).
+The USB command addresses only the four simulator slots. The injections live
+in RAM and reset to zero on restart.
+
 `sim_valve SLOT LEVEL` exercises the same native Open/Close decoder and delegate
 locally over USB: zero closes, 1–100 requests a percentage, and 101–255 deliberately
 tests constraint rejection. It controls simulated devices only. `diag` also prints

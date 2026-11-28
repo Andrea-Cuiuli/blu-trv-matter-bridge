@@ -5,6 +5,7 @@
 #include "physical_thermostat.h"
 #include "trv_binding_store.h"
 #include "trv_gatt_probe.h"
+#include "trv_valve_cluster.h"
 #include <app/clusters/valve-configuration-and-control-server/CodegenIntegration.h>
 #include <app/reporting/reporting.h>
 #include <clusters/ValveConfigurationAndControl/Commands.h>
@@ -61,17 +62,9 @@ using chip::Protocols::InteractionModel::Status;
 
 // Each registered server belongs to one enrolled valve. The SDK implements the
 // standard attribute metadata and confirmed state. Pending commands live in RAM.
-class PhysicalValve final : public ValveConfigurationAndControlCluster {
+class PhysicalValve final : public TrvValveCluster {
   public:
-    PhysicalValve(uint16_t ep, size_t slot)
-        : ValveConfigurationAndControlCluster(
-              ep, {chip::BitFlags<Valve::Feature>(Valve::Feature::kLevel),
-                   OptionalAttributeSet(
-                       chip::app::OptionalAttributeSet<Valve::Attributes::ValveFault::Id>::All()),
-                   {{}, 100, 1},
-                   nullptr,
-                   nullptr}),
-          slot_(slot) {}
+    PhysicalValve(uint16_t ep, size_t slot) : TrvValveCluster(ep, nullptr), slot_(slot) {}
 
     std::optional<DataModel::ActionReturnStatus> InvokeCommand(const DataModel::InvokeRequest &request,
                                                                chip::TLV::TLVReader &input,
@@ -116,10 +109,6 @@ class PhysicalValve final : public ValveConfigurationAndControlCluster {
     DataModel::ActionReturnStatus ReadAttribute(const DataModel::ReadAttributeRequest &request,
                                                 AttributeValueEncoder &encoder) override {
         switch (request.path.mAttributeId) {
-        case Valve::Attributes::ValveFault::Id:
-            if (!fault_.current().has_value())
-                return Status::Failure;
-            break;
         case Valve::Attributes::TargetLevel::Id:
             return pending_ ? encoder.Encode(*pending_) : encoder.EncodeNull();
         case Valve::Attributes::TargetState::Id:
@@ -137,7 +126,7 @@ class PhysicalValve final : public ValveConfigurationAndControlCluster {
         case Valve::Attributes::DefaultOpenDuration::Id:
             return encoder.EncodeNull();
         }
-        return ValveConfigurationAndControlCluster::ReadAttribute(request, encoder);
+        return TrvValveCluster::ReadAttribute(request, encoder);
     }
 
     DataModel::ActionReturnStatus WriteAttribute(const DataModel::WriteAttributeRequest &request,
@@ -165,18 +154,6 @@ class PhysicalValve final : public ValveConfigurationAndControlCluster {
             NotifyAttributeChanged(Valve::Attributes::CurrentState::Id);
         }
     }
-    std::optional<bool> general_fault() const { return fault_.current(); }
-    void publish_fault(std::optional<bool> value) {
-        const auto change = fault_.observe(value);
-        if (change == bridge::TrvValveFault::Change::none)
-            return;
-        if (change == bridge::TrvValveFault::Change::fault) {
-            chip::BitMask<Valve::ValveFaultBitmap> flags;
-            flags.Set(Valve::ValveFaultBitmap::kGeneralFault, *value);
-            SetValveFault(flags);
-        }
-        NotifyAttributeChanged(Valve::Attributes::ValveFault::Id);
-    }
     void reconcile(const Feed &feed) {
         if (pending_ && (feed.binding != devices[slot_].identity || feed.completions != completion_at_start_))
             set_pending(std::nullopt);
@@ -184,7 +161,6 @@ class PhysicalValve final : public ValveConfigurationAndControlCluster {
 
   private:
     size_t slot_;
-    bridge::TrvValveFault fault_;
     std::optional<uint8_t> pending_;
     uint32_t completion_at_start_ = 0;
     void set_pending(std::optional<uint8_t> value) {
@@ -320,10 +296,7 @@ esp_err_t create_endpoint(size_t slot, const bridge::EnrollmentId &id) {
         cluster::bridged_device_basic_information::attribute::create_unique_id(basic, uid, 32) &&
         cluster::bridged_device_basic_information::attribute::create_node_label(basic, label,
                                                                                 std::strlen(label)) &&
-        endpoint::water_valve::add(ep, &vc) == ESP_OK &&
-        cluster::valve_configuration_and_control::attribute::create_valve_fault(cluster::get(ep, Valve::Id),
-                                                                                0) &&
-        cluster::valve_configuration_and_control::event::create_valve_fault(cluster::get(ep, Valve::Id)) &&
+        endpoint::water_valve::add(ep, &vc) == ESP_OK && add_trv_valve_fault(cluster::get(ep, Valve::Id)) &&
         endpoint::thermostat::add(ep, &tc) == ESP_OK && add_physical_sensors(ep) &&
         cluster::valve_configuration_and_control::feature::level::add(
             cluster::get(ep, ValveConfigurationAndControl::Id), &level) == ESP_OK &&

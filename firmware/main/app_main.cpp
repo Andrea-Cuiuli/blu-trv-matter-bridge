@@ -2,6 +2,7 @@
 #include "ble_diagnostics.h"
 #include "bridge/bridge.hpp"
 #include "matter_trv_position.h"
+#include "trv_valve_cluster.h"
 #include <app/clusters/valve-configuration-and-control-server/CodegenIntegration.h>
 #include <app/server/CommissioningWindowManager.h>
 #include <app/server/Server.h>
@@ -9,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <data_model_provider/esp_matter_data_model_provider.h>
 #include <esp_console.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -102,6 +104,35 @@ class ValveDelegate final : public ValveConfigurationAndControl::Delegate {
     void HandleRemainingDurationTick(uint32_t) override {}
 };
 static std::array<ValveDelegate, bridge::device_count> valve_delegates;
+static std::array<chip::app::LazyRegisteredServerCluster<TrvValveCluster>, bridge::device_count> sim_valves;
+
+static size_t simulator_slot(uint16_t ep) {
+    for (size_t slot = 0; slot < bridge::device_count; ++slot)
+        if (ep == identity.valve_endpoint(slot))
+            return slot;
+    std::abort(); // Only the four fixed simulator endpoints register these callbacks.
+}
+static void start_sim_valve(uint16_t ep) {
+    const size_t slot = simulator_slot(ep);
+    auto &valve = sim_valves[slot];
+    if (!valve.IsConstructed())
+        valve.Create(ep, &valve_delegates[slot]);
+    ESP_ERROR_CHECK(data_model::provider::get_instance().registry().Register(valve.Registration()) ==
+                            CHIP_NO_ERROR
+                        ? ESP_OK
+                        : ESP_FAIL);
+}
+static void stop_sim_valve(uint16_t ep, chip::app::ClusterShutdownType reason) {
+    auto &valve = sim_valves[simulator_slot(ep)];
+    if (!valve.IsConstructed())
+        return;
+    ESP_ERROR_CHECK(data_model::provider::get_instance().registry().Unregister(&valve.Cluster(), reason) ==
+                            CHIP_NO_ERROR
+                        ? ESP_OK
+                        : ESP_FAIL);
+    if (reason == chip::app::ClusterShutdownType::kPermanentRemove)
+        valve.Destroy();
+}
 
 static void update(uint16_t ep, uint32_t c, uint32_t a, esp_matter_attr_val_t v) {
     esp_err_t err = attribute::update(ep, c, a, &v);
@@ -114,10 +145,15 @@ static void publish_valve(size_t d, const bridge::State &s) {
     using namespace ValveConfigurationAndControl;
     static std::array<std::optional<bridge::Time>, bridge::device_count> last_observation;
     static std::array<uint64_t, bridge::device_count> reconciled_token{};
+    auto &valve = sim_valves[d].Cluster();
+    std::optional<bool> fault;
+    if (s.reachable && s.reported)
+        fault = bridge::TrvHealth{s.last_seen, std::nullopt, s.reported->errors}.general_valve_fault(
+            now_ms(), bridge::Engine::stale_after);
+    valve.publish_fault(fault);
     if (!s.reachable || !s.reported || last_observation[d] == s.last_seen)
         return;
     last_observation[d] = s.last_seen;
-    auto ep = identity.valve_endpoint(d);
     const auto &cmd = s.commands[1];
     bool active = cmd.outcome == bridge::Outcome::queued || cmd.outcome == bridge::Outcome::sent;
     auto level = static_cast<chip::Percent>(s.reported->position);
@@ -126,16 +162,13 @@ static void publish_valve(size_t d, const bridge::State &s) {
     // on ordinary successful reports. Unreachable devices retain last-known data.
     if (!active && cmd.outcome != bridge::Outcome::confirmed && cmd.token != reconciled_token[d]) {
         auto err =
-            level == 0 ? CloseValve(ep) : SetValveLevel(ep, chip::app::DataModel::MakeNullable(level), {});
+            level == 0 ? valve.CloseValve() : valve.OpenValve(chip::app::DataModel::MakeNullable(level), {});
         ESP_ERROR_CHECK(err == CHIP_NO_ERROR ? ESP_OK : ESP_FAIL);
         reconciled_token[d] = cmd.token;
     }
-    ESP_ERROR_CHECK(UpdateCurrentLevel(ep, level) == CHIP_NO_ERROR ? ESP_OK : ESP_FAIL);
+    valve.UpdateCurrentLevel(level);
     if (!active)
-        ESP_ERROR_CHECK(UpdateCurrentState(ep, level ? ValveStateEnum::kOpen : ValveStateEnum::kClosed) ==
-                                CHIP_NO_ERROR
-                            ? ESP_OK
-                            : ESP_FAIL);
+        valve.UpdateCurrentState(level ? ValveStateEnum::kOpen : ValveStateEnum::kClosed);
 }
 static void confirm_boot_health() {
     static bool checked = false;
@@ -212,13 +245,14 @@ static void create_devices(node_t *node) {
         cluster::power_source::attribute::create_bat_percent_remaining(power, nullable<uint8_t>(), 0, 200);
         endpoint::water_valve::config_t vc;
         valve_delegates[d].slot = d;
-        vc.valve_configuration_and_control.delegate = &valve_delegates[d];
         auto *vp = endpoint::water_valve::create(node, &vc, ENDPOINT_FLAG_NONE, nullptr);
         ESP_ERROR_CHECK(vp && endpoint::get_id(vp) == identity.valve_endpoint(d) ? ESP_OK : ESP_FAIL);
         ESP_ERROR_CHECK(endpoint::set_parent_endpoint(vp, ep));
         auto *valve = cluster::get(vp, ValveConfigurationAndControl::Id);
         cluster::valve_configuration_and_control::feature::level::config_t lc;
         ESP_ERROR_CHECK(cluster::valve_configuration_and_control::feature::level::add(valve, &lc));
+        ESP_ERROR_CHECK(add_trv_valve_fault(valve) ? ESP_OK : ESP_FAIL);
+        ESP_ERROR_CHECK(cluster::set_init_and_shutdown_callbacks(valve, start_sim_valve, stop_sim_valve));
     }
 }
 
@@ -247,6 +281,9 @@ static void inject(intptr_t arg) {
     case 4:
         simulator.manual(engine, p->slot, bridge::Field::position, p->value, now_ms());
         break;
+    case 5:
+        f.errors = static_cast<uint8_t>(p->value);
+        break;
     }
     delete p;
 }
@@ -255,17 +292,17 @@ static int sim_command(int argc, char **argv) {
         return 1;
     char *end;
     long d = std::strtol(argv[1], &end, 10);
-    if (*end || d < 0 || d >= long(bridge::device_count))
+    if (!argv[1][0] || *end || d < 0 || d >= long(bridge::device_count))
         return 1;
     long value = std::strtol(argv[3], &end, 10);
-    if (*end || value < 0 || value > 60000)
+    if (!argv[3][0] || *end || value < 0 || value > 60000)
         return 1;
-    const char *names[] = {"available", "delay", "failures", "hold", "manual"};
+    const char *names[] = {"available", "delay", "failures", "hold", "manual", "errors"};
     int op = -1;
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < int(std::size(names)); ++i)
         if (std::strcmp(names[i], argv[2]) == 0)
             op = i;
-    if (op < 0 || ((op == 0 || op == 3) && value > 1) || (op == 4 && value > 100))
+    if (op < 0 || ((op == 0 || op == 3) && value > 1) || (op == 4 && value > 100) || (op == 5 && value > 15))
         return 1;
     auto *p = new Injection{size_t(d), op, int(value)};
     if (chip::DeviceLayer::PlatformMgr().ScheduleWork(inject, reinterpret_cast<intptr_t>(p)) !=
@@ -297,8 +334,8 @@ static void invoke_simulated_valve(intptr_t arg) {
     if (err == CHIP_NO_ERROR)
         err = reader.Next();
     auto ep = identity.valve_endpoint(p->slot);
-    auto *cluster = FindClusterOnEndpoint(ep);
-    if (err == CHIP_NO_ERROR && cluster) {
+    auto *cluster = &sim_valves[p->slot].Cluster();
+    if (err == CHIP_NO_ERROR) {
         chip::Access::SubjectDescriptor subject;
         chip::app::DataModel::InvokeRequest request(
             {ep, Id, p->value ? Commands::Open::Id : Commands::Close::Id}, subject);
@@ -337,9 +374,13 @@ static void show_simulator_state(intptr_t) {
     for (size_t d = 0; d < bridge::device_count; ++d) {
         const auto &s = engine.state(d);
         const auto &cmd = s.commands[1];
-        std::printf("TRV slot=%u reachable=%u requested=%d reported=%d outcome=%u age_ms=%llu\n", unsigned(d),
-                    unsigned(s.reachable), cmd.value, s.reported ? s.reported->position : -1,
-                    unsigned(cmd.outcome), static_cast<unsigned long long>(now - s.last_seen));
+        auto fault = sim_valves[d].Cluster().general_fault();
+        std::printf("TRV slot=%u reachable=%u requested=%d reported=%d outcome=%u age_ms=%llu error_mask=%d "
+                    "general_fault=%s\n",
+                    unsigned(d), unsigned(s.reachable), cmd.value, s.reported ? s.reported->position : -1,
+                    unsigned(cmd.outcome), static_cast<unsigned long long>(now - s.last_seen),
+                    s.reachable && s.reported ? int(s.reported->errors) : -1,
+                    !fault ? "unknown" : (*fault ? "active" : "clear"));
     }
     show_trv_positions(now);
 }
@@ -439,10 +480,7 @@ extern "C" void app_main() {
     wifi_mode_t wifi_mode;
     ESP_ERROR_CHECK(esp_wifi_get_mode(&wifi_mode) == ESP_ERR_WIFI_NOT_INIT ? ESP_OK : ESP_FAIL);
     for (size_t d = 0; d < bridge::device_count; ++d) {
-        ESP_ERROR_CHECK(ValveConfigurationAndControl::FindClusterOnEndpoint(identity.valve_endpoint(d))
-                            ? ESP_OK
-                            : ESP_FAIL);
-        ValveConfigurationAndControl::SetDefaultDelegate(identity.valve_endpoint(d), &valve_delegates[d]);
+        ESP_ERROR_CHECK(sim_valves[d].IsConstructed() ? ESP_OK : ESP_FAIL);
     }
     esp_console_repl_t *repl = nullptr;
     esp_console_repl_config_t repl_config = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
@@ -450,7 +488,7 @@ extern "C" void app_main() {
     ESP_ERROR_CHECK(esp_console_new_repl_usb_serial_jtag(&usb, &repl_config, &repl));
     esp_console_cmd_t sim{};
     sim.command = "sim";
-    sim.help = "sim SLOT available|delay|failures|hold|manual VALUE";
+    sim.help = "sim SLOT available|delay|failures|hold|manual|errors VALUE (errors: 0..15)";
     sim.func = sim_command;
     ESP_ERROR_CHECK(esp_console_cmd_register(&sim));
     esp_console_cmd_t valve{};

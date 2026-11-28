@@ -49,6 +49,34 @@ faults and recovery with the same or a changed fault state. The physical test
 exercised the clear state. A real fault assertion, its clearance and delivery
 of the corresponding Matter events still need an end-to-end test.
 
+## Simulated mounting fault on the commissioned bridge
+
+The four simulator valves and each enrolled radiator use the same native
+Matter server code to publish GeneralFault. On S3 application
+`8a9812251a75689dd0ed6356a86fc041507a5507afccaa9090879c8ee3662281`,
+the USB command `sim 0 errors 2` supplied a simulated mounting error on
+endpoint 3. The endpoint stayed reachable and its fault changed from clear
+to active. Simulator slots 1–3 stayed clear. An independent 7.932-second
+bonded read of the enrolled radiator on endpoint 11 confirmed 19% open,
+a 20.0°C target, automatic regulation off and zero errors during the fault.
+
+Both an Open request for 40% and a Close request reached the simulated
+endpoint's native Matter decoder over USB and returned cluster status 0x02
+(FailureDueToFault). The command queue stayed idle and the position stayed at 0%.
+The console also rejected an error mask of 16, outside the four defined bits.
+[Reproduce the simulator test](../prototype.md#test-a-valve-fault-in-home-assistant)
+
+The bridge first reported active at 17:05:02 CET and clear at 17:09:03 CET.
+Clearing the mask left the simulator at 0%. A new Open to 40% succeeded and
+simulator telemetry confirmed 40%. A new Close succeeded and telemetry
+confirmed 0%. The host regression also exercised a fault arriving while a
+previously accepted move was in flight. That move failed and stayed failed
+after the fault cleared.
+
+The times above were recorded over USB. Home Assistant's history for the
+simulator and a controller capture of the separate Matter events both await
+confirmation.
+
 ## Calibration
 
 Shelly exposes a separate Calibration characteristic. Reading it returns

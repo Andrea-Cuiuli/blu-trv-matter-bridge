@@ -55,7 +55,7 @@ Simulator input bounds are protocol validation, not a heating algorithm.
 | Gateway OTA | Matter OTA Requestor | Enabled; two S3 slots and boot rollback check | Installation/rollback pending |
 | Installed radiator firmware | Bridged Device Basic Information on each physical valve | Reports the build ID read over bonded BLE | [HA displayed the firmware on one radiator running Shelly 1.5.0](docs/validation/2026-11-28-installed-firmware.md) |
 | Radiator BLE signal strength | Per-valve USB diagnostic | Connected-link RSSI in dBm with sample age | [Three physical readings on one radiator. The standard Matter mapping remains open](docs/validation/2026-11-28-ble-signal.md) |
-| Radiator problem status | Valve Configuration and Control, ValveFault | General fault from the radiator’s four documented error flags | [HA showed General fault clear on one radiator. Live fault assertion and clearance remain open](docs/validation/2026-11-28-valve-fault.md) |
+| Radiator problem status | Valve Configuration and Control, ValveFault | General fault from the radiator’s four documented error flags | [HA showed clear on one radiator. A simulated mounting fault rejected Open and Close on the board. A physical fault cycle remains open](docs/validation/2026-11-28-valve-fault.md) |
 | Calibration and TRV firmware updates | Standard interfaces under investigation | Calibration state readable over USB | Starting calibration and installing vendor updates through HA remain release blockers |
 
 Use an **ESP Thread BR-Zigbee GW Main Board Only**, USB-C data cables and stable 5 V
