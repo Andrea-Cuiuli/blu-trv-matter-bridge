@@ -12,7 +12,7 @@ as the firmware build ID. [Shelly BLE documentation](https://shelly-api-docs.she
 | Matter path | Endpoint 11, Bridged Device Basic Information (0x0039), SoftwareVersionString (0x000A) |
 | USB reconnect including telemetry and firmware | 4.220 seconds, encrypted and bonded, firmware read result 0 |
 | Radiator settings read in the same transaction | Opening 11%, target 20.0°C, regulator disabled, zero errors |
-| Home Assistant display on the radiator device | Awaiting operator confirmation |
+| Home Assistant display on the radiator device | The operator confirmed that the firmware string is present in Device info on Shelly BLU TRV 1 |
 | S3 application SHA-256 | `c0a3a2177717834dca8926dbeb2c8a2059bf6c37a2b6599d4360bf6586d5f95b` |
 
 On boot, the first successful telemetry poll attempts the firmware read. The

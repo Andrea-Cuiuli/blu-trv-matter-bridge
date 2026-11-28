@@ -2,6 +2,13 @@
 #include "bridge/trv_readback.hpp"
 
 namespace bridge {
+std::optional<int8_t> current_ble_rssi(int8_t dbm, uint64_t sampled_ms, uint64_t now_ms,
+                                       uint64_t lifetime_ms) {
+    if (dbm < -127 || dbm > 20 || now_ms < sampled_ms || now_ms - sampled_ms >= lifetime_ms)
+        return std::nullopt;
+    return dbm;
+}
+
 std::optional<int> decode_trv_readback(TrvReadField field, const uint8_t *data, size_t size) {
     if (!data || field >= TrvReadField::count)
         return std::nullopt;

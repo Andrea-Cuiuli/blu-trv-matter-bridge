@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "matter_trv_position.h"
+#include "bridge/trv_readback.hpp"
 #include "physical_thermostat.h"
 #include "trv_binding_store.h"
 #include "trv_gatt_probe.h"
@@ -30,6 +31,7 @@ struct Feed {
     std::optional<bridge::TrvClimate> climate;
     uint64_t climate_ms = 0;
     uint64_t sensor_attempt_ms = 0;
+    int8_t link_rssi = bridge::ble_rssi_unavailable;
     uint32_t completions = 0;
     int last_result = -1;
 };
@@ -357,7 +359,7 @@ void observe_trv_firmware(size_t slot, const bridge::EnrollmentId &id, const bri
     portEXIT_CRITICAL(&feed_lock);
 }
 void record_trv_sensor_read(size_t slot, const bridge::EnrollmentId &id,
-                            std::optional<bridge::TrvSensorSample> sample) {
+                            std::optional<bridge::TrvSensorSample> sample, int8_t link_rssi) {
     if (slot >= capacity)
         return;
     const uint64_t now = esp_timer_get_time() / 1000;
@@ -365,6 +367,7 @@ void record_trv_sensor_read(size_t slot, const bridge::EnrollmentId &id,
     auto &feed = feeds[slot];
     if (feed.binding == id) {
         feed.sensor_attempt_ms = now;
+        feed.link_rssi = link_rssi;
         if (sample)
             feed.sensors.observe(*sample, now);
     }
@@ -547,6 +550,13 @@ void show_trv_positions(uint64_t now) {
             if (d.firmware[0])
                 std::printf("Physical firmware slot=%u endpoint=%u build=%s\n", unsigned(i), unsigned(d.ep),
                             d.firmware.data());
+            auto rssi = bridge::current_ble_rssi(feed.link_rssi, feed.sensor_attempt_ms, now, stale_ms);
+            std::printf("Physical BLE link slot=%u endpoint=%u ", unsigned(i), unsigned(d.ep));
+            if (d.reachable && feed.binding == d.identity && rssi)
+                std::printf("rssi_dbm=%d age_ms=%llu\n", int(*rssi),
+                            static_cast<unsigned long long>(now - feed.sensor_attempt_ms));
+            else
+                std::printf("rssi_dbm=unknown\n");
             std::printf("Physical sensors slot=%u endpoint=%u", unsigned(i), unsigned(d.ep));
             if (d.temperature)
                 std::printf(" measured_centi_c=%d", int(*d.temperature));

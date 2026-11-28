@@ -341,7 +341,10 @@ int firmware_lookup(uint16_t conn, const ble_gatt_error *error, ble_gatt_attr *a
     return BLE_HS_EDONE;
 }
 void finish_sensor_read(int rc, std::optional<bridge::TrvSensorSample> sample = {}) {
-    record_trv_sensor_read(selected_slot, bindings.slots[selected_slot].identity, sample);
+    int8_t rssi = bridge::ble_rssi_unavailable;
+    if (!secure_peer() || ble_gap_conn_rssi(connection, &rssi) != 0)
+        rssi = bridge::ble_rssi_unavailable;
+    record_trv_sensor_read(selected_slot, bindings.slots[selected_slot].identity, sample, rssi);
     portENTER_CRITICAL(&snapshot_lock);
     snapshot.sensor_result = rc;
     portEXIT_CRITICAL(&snapshot_lock);

@@ -59,7 +59,12 @@ returned at 100% open with a 4.0°C target.
 
 The bridge read the radiator's installed 1.5.0 firmware build directly over a
 bonded BLE connection and published the complete string on the same endpoint.
+The operator confirmed the firmware string appeared on the radiator in Home Assistant.
 [Installed firmware test](2026-11-28-installed-firmware.md)
+
+USB showed connected BLE signal strength for the enrolled radiator after the
+bridge rebooted and on two bonded reconnects. A standard Home Assistant
+mapping remains open. [Measurements and protocol review](2026-11-28-ble-signal.md)
 
 ## Original foundation validation
 

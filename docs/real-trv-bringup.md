@@ -41,6 +41,13 @@ the optional sensor read separately from the position read. A missing or
 unsupported sample can leave the valve available while its sensors have no
 current value.
 
+In `diag`, the `Physical BLE link` line gives the last connected-link signal
+strength at the S3 in dBm, the enrollment slot, endpoint and sample age. The
+regular five-minute poll and an explicit `trv_reconnect SLOT` each sample the
+link. The line shows `unknown` when the controller has no valid reading, the
+valve is unavailable, or the sample has reached 630 seconds. This diagnostic
+is available over USB. [Signal measurements and Matter mapping](validation/2026-11-28-ble-signal.md)
+
 If an existing HA valve shows only battery after upgrading the S3, check
 `diag` for a published temperature first. On the parent Matter bridge's
 device page, open **Device info → ⋮ → Re-interview device**. Then check the

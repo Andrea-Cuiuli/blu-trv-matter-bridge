@@ -18,6 +18,12 @@
     } while (false)
 using namespace bridge;
 int main() {
+    CHECK(current_ble_rssi(-127, 100, 100, 10) == -127);
+    CHECK(current_ble_rssi(20, 100, 109, 10) == 20);
+    CHECK(current_ble_rssi(0, 100, 109, 10) == 0);
+    CHECK(!current_ble_rssi(ble_rssi_unavailable, 100, 100, 10));
+    CHECK(!current_ble_rssi(-128, 100, 100, 10) && !current_ble_rssi(21, 100, 100, 10));
+    CHECK(!current_ble_rssi(-60, 100, 99, 10) && !current_ble_rssi(-60, 100, 110, 10));
     TrvFirmwareRead fw;
     const uint8_t prefix[] = {'v', '1', '.'}, suffix[] = {'5', '.', '0'};
     CHECK(fw.append(0, prefix, 3));

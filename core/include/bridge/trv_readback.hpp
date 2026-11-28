@@ -19,4 +19,8 @@ enum class TrvReadField : uint8_t {
 // and status bitmasks unchanged. Confirming a pending command additionally needs
 // transport freshness and intent correlation in the reconciliation layer.
 std::optional<int> decode_trv_readback(TrvReadField field, const uint8_t *data, size_t size);
+
+constexpr int8_t ble_rssi_unavailable = 127; // Bluetooth HCI Read RSSI sentinel for LE.
+std::optional<int8_t> current_ble_rssi(int8_t dbm, uint64_t sampled_ms, uint64_t now_ms,
+                                       uint64_t lifetime_ms);
 } // namespace bridge
