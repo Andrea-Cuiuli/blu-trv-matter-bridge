@@ -20,10 +20,33 @@ using namespace bridge;
 int main() {
     TrvHealth health{100, 1, std::nullopt};
     CHECK(!health.battery_low(100, 10).has_value());
+    CHECK(!health.general_valve_fault(100, 10).has_value());
     for (int flags = 0; flags < 256; ++flags) {
         health.errors = flags;
         CHECK(health.battery_low(109, 10) == ((flags & 4) != 0));
+        const auto fault = health.general_valve_fault(109, 10);
+        if (flags == 0)
+            CHECK(fault == false);
+        else if ((flags & 15) != 0)
+            CHECK(fault == true);
+        else
+            CHECK(!fault.has_value());
     }
+    CHECK(!health.general_valve_fault(99, 10) && !health.general_valve_fault(110, 10));
+    health = {100, 0, 0};
+    CHECK(health.general_valve_fault(100, 10) == false);
+    TrvValveFault alarm;
+    using Change = TrvValveFault::Change;
+    CHECK(!alarm.current() && alarm.observe(std::nullopt) == Change::none);
+    CHECK(alarm.observe(false) == Change::availability && alarm.current() == false);
+    CHECK(alarm.observe(true) == Change::fault && alarm.current() == true);
+    CHECK(alarm.observe(true) == Change::none);
+    CHECK(alarm.observe(std::nullopt) == Change::availability && !alarm.current());
+    CHECK(alarm.observe(true) == Change::availability && alarm.current() == true);
+    CHECK(alarm.observe(std::nullopt) == Change::availability);
+    CHECK(alarm.observe(false) == Change::fault && alarm.current() == false);
+    CHECK(alarm.observe(false) == Change::none);
+    CHECK(TrvValveFault{}.observe(true) == Change::fault);
     CHECK(!health.battery_low(99, 10).has_value() && !health.battery_low(110, 10).has_value());
     CHECK(current_ble_rssi(-127, 100, 100, 10) == -127);
     CHECK(current_ble_rssi(20, 100, 109, 10) == 20);

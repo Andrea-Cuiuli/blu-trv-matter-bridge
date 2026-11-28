@@ -64,11 +64,13 @@ using chip::Protocols::InteractionModel::Status;
 class PhysicalValve final : public ValveConfigurationAndControlCluster {
   public:
     PhysicalValve(uint16_t ep, size_t slot)
-        : ValveConfigurationAndControlCluster(ep, {chip::BitFlags<Valve::Feature>(Valve::Feature::kLevel),
-                                                   OptionalAttributeSet(0),
-                                                   {{}, 100, 1},
-                                                   nullptr,
-                                                   nullptr}),
+        : ValveConfigurationAndControlCluster(
+              ep, {chip::BitFlags<Valve::Feature>(Valve::Feature::kLevel),
+                   OptionalAttributeSet(
+                       chip::app::OptionalAttributeSet<Valve::Attributes::ValveFault::Id>::All()),
+                   {{}, 100, 1},
+                   nullptr,
+                   nullptr}),
           slot_(slot) {}
 
     std::optional<DataModel::ActionReturnStatus> InvokeCommand(const DataModel::InvokeRequest &request,
@@ -91,10 +93,16 @@ class PhysicalValve final : public ValveConfigurationAndControlCluster {
         }
         auto &d = devices[slot_];
         auto feed = get_feed(slot_);
-        const auto level = feed.sample.current(d.identity, esp_timer_get_time() / 1000, stale_ms);
+        const uint64_t now = esp_timer_get_time() / 1000;
+        const auto level = feed.sample.current(d.identity, now, stale_ms);
         if (!level || feed.binding != d.identity || !d.reachable) {
             ++d.blocked_commands;
             return Status::InvalidInState;
+        }
+        if (feed.health.general_valve_fault(now, stale_ms).value_or(false)) {
+            ++d.blocked_commands;
+            return chip::Protocols::InteractionModel::ClusterStatusCode::ClusterSpecificFailure(
+                Valve::StatusCodeEnum::kFailureDueToFault);
         }
         if (pending_ || !queue_matter_position(slot_, d.identity, *level, target)) {
             ++d.blocked_commands;
@@ -108,6 +116,10 @@ class PhysicalValve final : public ValveConfigurationAndControlCluster {
     DataModel::ActionReturnStatus ReadAttribute(const DataModel::ReadAttributeRequest &request,
                                                 AttributeValueEncoder &encoder) override {
         switch (request.path.mAttributeId) {
+        case Valve::Attributes::ValveFault::Id:
+            if (!fault_.current().has_value())
+                return Status::Failure;
+            break;
         case Valve::Attributes::TargetLevel::Id:
             return pending_ ? encoder.Encode(*pending_) : encoder.EncodeNull();
         case Valve::Attributes::TargetState::Id:
@@ -153,6 +165,18 @@ class PhysicalValve final : public ValveConfigurationAndControlCluster {
             NotifyAttributeChanged(Valve::Attributes::CurrentState::Id);
         }
     }
+    std::optional<bool> general_fault() const { return fault_.current(); }
+    void publish_fault(std::optional<bool> value) {
+        const auto change = fault_.observe(value);
+        if (change == bridge::TrvValveFault::Change::none)
+            return;
+        if (change == bridge::TrvValveFault::Change::fault) {
+            chip::BitMask<Valve::ValveFaultBitmap> flags;
+            flags.Set(Valve::ValveFaultBitmap::kGeneralFault, *value);
+            SetValveFault(flags);
+        }
+        NotifyAttributeChanged(Valve::Attributes::ValveFault::Id);
+    }
     void reconcile(const Feed &feed) {
         if (pending_ && (feed.binding != devices[slot_].identity || feed.completions != completion_at_start_))
             set_pending(std::nullopt);
@@ -160,6 +184,7 @@ class PhysicalValve final : public ValveConfigurationAndControlCluster {
 
   private:
     size_t slot_;
+    bridge::TrvValveFault fault_;
     std::optional<uint8_t> pending_;
     uint32_t completion_at_start_ = 0;
     void set_pending(std::optional<uint8_t> value) {
@@ -290,15 +315,19 @@ esp_err_t create_endpoint(size_t slot, const bridge::EnrollmentId &id) {
     for (size_t i = 0; i < id.size(); ++i)
         std::snprintf(uid + 2 * i, 3, "%02x", unsigned(id[i]));
     auto *basic = cluster::get(ep, BridgedDeviceBasicInformation::Id);
-    bool ready = number >= 10 && basic &&
-                 cluster::bridged_device_basic_information::attribute::create_unique_id(basic, uid, 32) &&
-                 cluster::bridged_device_basic_information::attribute::create_node_label(
-                     basic, label, std::strlen(label)) &&
-                 endpoint::water_valve::add(ep, &vc) == ESP_OK &&
-                 endpoint::thermostat::add(ep, &tc) == ESP_OK && add_physical_sensors(ep) &&
-                 cluster::valve_configuration_and_control::feature::level::add(
-                     cluster::get(ep, ValveConfigurationAndControl::Id), &level) == ESP_OK &&
-                 endpoint::set_parent_endpoint(ep, endpoint::get(1)) == ESP_OK;
+    bool ready =
+        number >= 10 && basic &&
+        cluster::bridged_device_basic_information::attribute::create_unique_id(basic, uid, 32) &&
+        cluster::bridged_device_basic_information::attribute::create_node_label(basic, label,
+                                                                                std::strlen(label)) &&
+        endpoint::water_valve::add(ep, &vc) == ESP_OK &&
+        cluster::valve_configuration_and_control::attribute::create_valve_fault(cluster::get(ep, Valve::Id),
+                                                                                0) &&
+        cluster::valve_configuration_and_control::event::create_valve_fault(cluster::get(ep, Valve::Id)) &&
+        endpoint::thermostat::add(ep, &tc) == ESP_OK && add_physical_sensors(ep) &&
+        cluster::valve_configuration_and_control::feature::level::add(
+            cluster::get(ep, ValveConfigurationAndControl::Id), &level) == ESP_OK &&
+        endpoint::set_parent_endpoint(ep, endpoint::get(1)) == ESP_OK;
     if (!ready ||
         cluster::set_init_and_shutdown_callbacks(cluster::get(ep, Valve::Id), start_cluster<PhysicalValve>,
                                                  stop_cluster<PhysicalValve>) != ESP_OK ||
@@ -525,6 +554,7 @@ void publish_trv_positions() {
             publish_firmware(d, feed.firmware);
         const auto level = bound ? feed.sample.current(d.identity, now, stale_ms) : std::nullopt;
         server.publish_level(level);
+        server.publish_fault(level ? feed.health.general_valve_fault(now, stale_ms) : std::nullopt);
         auto &power = physical_servers<PhysicalBattery>[i].instance.Cluster();
         power.publish_alarm(level ? feed.health.battery_low(now, stale_ms) : std::nullopt);
         publish_sensors(d, power,
@@ -589,10 +619,15 @@ void show_trv_positions(uint64_t now) {
                                  ? physical_servers<PhysicalBattery>[i].instance.Cluster().battery_low()
                                  : std::nullopt;
             const bool fresh = d.reachable && feed.binding == d.identity && feed.health.fresh(now, stale_ms);
-            std::printf("Physical health slot=%u endpoint=%u calibrated=%d error_mask=%d battery_charge=%s\n",
+            const auto fault = physical_servers<PhysicalValve>[i].registered
+                                   ? physical_servers<PhysicalValve>[i].instance.Cluster().general_fault()
+                                   : std::nullopt;
+            std::printf("Physical health slot=%u endpoint=%u calibrated=%d error_mask=%d battery_charge=%s "
+                        "general_fault=%s\n",
                         unsigned(i), unsigned(d.ep), fresh ? feed.health.calibration.value_or(-1) : -1,
                         fresh ? feed.health.errors.value_or(-1) : -1,
-                        !low ? "unknown" : (*low ? "critical" : "ok"));
+                        !low ? "unknown" : (*low ? "critical" : "ok"),
+                        !fault ? "unknown" : (*fault ? "active" : "clear"));
         }
     }
 }

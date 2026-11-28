@@ -70,6 +70,11 @@ The bridge now reads the radiator's battery-low flag along with its calibration
 and error registers. Two bonded reads found the flag clear. HA showed 37% and
 Normal. [Battery health test](2026-11-28-battery-health.md)
 
+The S3 exposed the enrolled radiator's aggregate error as the standard Matter
+valve fault. The restart poll and an independent reconnect each returned zero
+errors, calibrated status and a 19% opening. Host tests covered fault assertion
+and clearance. [Valve fault test](2026-11-28-valve-fault.md)
+
 ### Manual valve dial
 
 On 2026-11-28, the operator turned the dial on a directly enrolled radiator

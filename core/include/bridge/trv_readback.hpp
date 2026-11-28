@@ -32,6 +32,19 @@ struct TrvHealth {
             return std::nullopt;
         return (*errors & 0x04) != 0; // Shelly Errors bit 2: insufficient current for normal operation.
     }
+    std::optional<bool> general_valve_fault(uint64_t now, uint64_t lifetime) const;
+};
+
+// Losing telemetry invalidates the attribute without clearing an active fault.
+class TrvValveFault {
+  public:
+    enum class Change { none, availability, fault };
+    Change observe(std::optional<bool> value);
+    std::optional<bool> current() const { return current_; }
+
+  private:
+    std::optional<bool> current_;
+    bool last_known_active_ = false;
 };
 
 constexpr int8_t ble_rssi_unavailable = 127; // Bluetooth HCI Read RSSI sentinel for LE.

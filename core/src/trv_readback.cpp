@@ -2,6 +2,28 @@
 #include "bridge/trv_readback.hpp"
 
 namespace bridge {
+std::optional<bool> TrvHealth::general_valve_fault(uint64_t now, uint64_t lifetime) const {
+    if (!errors || !fresh(now, lifetime))
+        return std::nullopt;
+    if (*errors == 0)
+        return false;
+    constexpr int documented_errors = 0x0f; // Calibration, back cover, battery current, external temperature.
+    if ((*errors & documented_errors) != 0)
+        return true;
+    return std::nullopt;
+}
+
+TrvValveFault::Change TrvValveFault::observe(std::optional<bool> value) {
+    if (value == current_)
+        return Change::none;
+    current_ = value;
+    if (value && *value != last_known_active_) {
+        last_known_active_ = *value;
+        return Change::fault;
+    }
+    return Change::availability;
+}
+
 std::optional<int8_t> current_ble_rssi(int8_t dbm, uint64_t sampled_ms, uint64_t now_ms,
                                        uint64_t lifetime_ms) {
     if (dbm < -127 || dbm > 20 || now_ms < sampled_ms || now_ms - sampled_ms >= lifetime_ms)
