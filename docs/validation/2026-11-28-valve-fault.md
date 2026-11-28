@@ -12,7 +12,8 @@ status published by the bridge.
 | Published general fault | Clear | Clear |
 | Confirmed position / target / automatic regulation | 19% / 20.0°C / off | 19% / 20.0°C / off |
 
-The S3 application SHA-256 was
+The operator confirmed **General fault** showed clear on **Shelly BLU TRV 1**
+in Home Assistant, matching both BLE reads. The S3 application SHA-256 was
 `248f74f7ef533653569c379a746cdd38f2b5973f5617de4fb0f7b3a2e681b50c`.
 
 ## What a controller can read
