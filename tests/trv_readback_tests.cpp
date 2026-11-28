@@ -18,6 +18,13 @@
     } while (false)
 using namespace bridge;
 int main() {
+    TrvHealth health{100, 1, std::nullopt};
+    CHECK(!health.battery_low(100, 10).has_value());
+    for (int flags = 0; flags < 256; ++flags) {
+        health.errors = flags;
+        CHECK(health.battery_low(109, 10) == ((flags & 4) != 0));
+    }
+    CHECK(!health.battery_low(99, 10).has_value() && !health.battery_low(110, 10).has_value());
     CHECK(current_ble_rssi(-127, 100, 100, 10) == -127);
     CHECK(current_ble_rssi(20, 100, 109, 10) == 20);
     CHECK(current_ble_rssi(0, 100, 109, 10) == 0);

@@ -41,6 +41,15 @@ the optional sensor read separately from the position read. A missing or
 unsupported sample can leave the valve available while its sensors have no
 current value.
 
+The `Physical health` line in `diag` shows the calibration register (1 for
+calibrated, 0 for uncalibrated), the vendor error mask and the battery charge
+status. A register value of −1 means missing or stale. The documented error
+bits are 0 for uncalibrated, 1 for the back cover open, 2 for insufficient
+battery current and 3 for required external temperature missing. The bridge
+preserves the full mask. A fresh bit 2 sets the standard Power Source charge
+level to Critical and its replacement-needed flag to true.
+[Battery health measurements](validation/2026-11-28-battery-health.md)
+
 In `diag`, the `Physical BLE link` line gives the last connected-link signal
 strength at the S3 in dBm, the enrollment slot, endpoint and sample age. The
 regular five-minute poll and an explicit `trv_reconnect SLOT` each sample the

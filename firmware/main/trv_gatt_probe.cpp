@@ -466,6 +466,10 @@ void reads_complete() {
     }
     observe_trv_position(selected_slot, bindings.slots[selected_slot].identity,
                          uint8_t(*snapshot.values[position_field]), position_observed_ms);
+    observe_trv_health(selected_slot, bindings.slots[selected_slot].identity,
+                       {uint64_t(esp_timer_get_time() / 1000),
+                        snapshot.values[size_t(bridge::TrvReadField::calibration)],
+                        snapshot.values[size_t(bridge::TrvReadField::errors)]});
     if (poll || operation == Operation::matter_setpoint) {
         auto climate = climate_readback();
         observe_trv_climate(selected_slot, bindings.slots[selected_slot].identity, climate);
@@ -543,9 +547,8 @@ void next_read() {
     if (!active.load() || stopping)
         return;
     while (reading < field_count) {
-        if ((operation == Operation::position && (reading == 2 || reading == 4)) ||
-            (reading >= first_limit && operation != Operation::position &&
-             operation != Operation::matter_setpoint)) {
+        if (reading >= first_limit && operation != Operation::position &&
+            operation != Operation::matter_setpoint) {
             ++reading;
             continue;
         }

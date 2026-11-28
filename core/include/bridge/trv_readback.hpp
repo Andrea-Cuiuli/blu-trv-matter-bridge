@@ -20,6 +20,20 @@ enum class TrvReadField : uint8_t {
 // transport freshness and intent correlation in the reconciliation layer.
 std::optional<int> decode_trv_readback(TrvReadField field, const uint8_t *data, size_t size);
 
+struct TrvHealth {
+    uint64_t observed_ms = 0;
+    std::optional<int> calibration;
+    std::optional<int> errors;
+    bool fresh(uint64_t now, uint64_t lifetime) const {
+        return now >= observed_ms && now - observed_ms < lifetime;
+    }
+    std::optional<bool> battery_low(uint64_t now, uint64_t lifetime) const {
+        if (!errors || !fresh(now, lifetime))
+            return std::nullopt;
+        return (*errors & 0x04) != 0; // Shelly Errors bit 2: insufficient current for normal operation.
+    }
+};
+
 constexpr int8_t ble_rssi_unavailable = 127; // Bluetooth HCI Read RSSI sentinel for LE.
 std::optional<int8_t> current_ble_rssi(int8_t dbm, uint64_t sampled_ms, uint64_t now_ms,
                                        uint64_t lifetime_ms);

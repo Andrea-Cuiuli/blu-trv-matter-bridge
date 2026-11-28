@@ -66,6 +66,10 @@ USB showed connected BLE signal strength for the enrolled radiator after the
 bridge rebooted and on two bonded reconnects. A standard Home Assistant
 mapping remains open. [Measurements and protocol review](2026-11-28-ble-signal.md)
 
+The bridge now reads the radiator's battery-low flag along with its calibration
+and error registers. Two bonded reads found the flag clear. HA showed 37% and
+Normal. [Battery health test](2026-11-28-battery-health.md)
+
 ### Manual valve dial
 
 On 2026-11-28, the operator turned the dial on a directly enrolled radiator
@@ -92,6 +96,13 @@ read lasting 1.893 seconds, with position 10%, target 20.0°C and functions
 mask 160. The bridge had recorded zero completed Matter valve commands since
 boot. The HA value matched the radiator's BLE report. The reason for the
 one-point difference from the dial display remains open for this adjustment.
+
+In two more dial trials the operator selected `020`, waited until flashing
+stopped and the display went dark, then woke it and saw `019` both times.
+After the trials a fresh bonded read returned 19%, and endpoint 11 reported
+19%. The target was 20.0°C, automatic regulation was off and the error
+register was zero. These observations establish what the radiator displayed
+and reported. The cause of the difference is still open.
 
 ## Original foundation validation
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "matter_trv_position.h"
 #include "bridge/trv_readback.hpp"
+#include "physical_battery.h"
 #include "physical_thermostat.h"
 #include "trv_binding_store.h"
 #include "trv_gatt_probe.h"
@@ -15,6 +16,7 @@
 #include <esp_matter.h>
 #include <esp_timer.h>
 #include <nvs.h>
+#include <type_traits>
 
 namespace {
 using namespace esp_matter;
@@ -27,6 +29,7 @@ struct Feed {
     std::optional<bridge::EnrollmentId> binding;
     bridge::PositionObservation sample;
     bridge::TrvSensorObservation sensors;
+    bridge::TrvHealth health;
     bridge::TrvFirmware firmware{};
     std::optional<bridge::TrvClimate> climate;
     uint64_t climate_ms = 0;
@@ -49,8 +52,6 @@ struct Published {
     uint64_t last_publish = 0;
     uint32_t blocked_commands = 0;
     uint32_t reachability_losses = 0;
-    bool registered = false;
-    bool thermostat_registered = false;
 };
 std::array<Published, capacity> devices;
 Feed get_feed(size_t slot);
@@ -169,28 +170,31 @@ class PhysicalValve final : public ValveConfigurationAndControlCluster {
     }
 };
 
-std::array<LazyRegisteredServerCluster<PhysicalValve>, capacity> servers;
-std::array<LazyRegisteredServerCluster<PhysicalThermostat>, capacity> thermostats;
-template <bool thermostat> auto &server_for(size_t i) {
-    if constexpr (thermostat)
-        return thermostats[i];
-    else
-        return servers[i];
+template <typename T> struct PhysicalServer {
+    LazyRegisteredServerCluster<T> instance;
+    bool registered = false;
+};
+template <typename T> std::array<PhysicalServer<T>, capacity> physical_servers;
+bool all_registered(size_t slot) {
+    return physical_servers<PhysicalValve>[slot].registered &&
+           physical_servers<PhysicalThermostat>[slot].registered &&
+           physical_servers<PhysicalBattery>[slot].registered;
 }
-template <bool thermostat> void start_cluster(uint16_t ep) {
+template <typename T> void start_cluster(uint16_t ep) {
     for (size_t i = 0; i < capacity; ++i) {
         auto &d = devices[i];
         if (d.ep != ep)
             continue;
-        bool &registered = thermostat ? d.thermostat_registered : d.registered;
+        auto &[s, registered] = physical_servers<T>[i];
         if (registered)
             return;
-        auto &s = server_for<thermostat>(i);
         if (!s.IsConstructed()) {
-            if constexpr (thermostat)
+            if constexpr (std::is_same_v<T, PhysicalThermostat>)
                 s.Create(ep, i, d.identity);
-            else
+            else if constexpr (std::is_same_v<T, PhysicalValve>)
                 s.Create(ep, i);
+            else
+                s.Create(ep);
         }
         registered =
             data_model::provider::get_instance().registry().Register(s.Registration()) == CHIP_NO_ERROR;
@@ -199,13 +203,12 @@ template <bool thermostat> void start_cluster(uint16_t ep) {
         return;
     }
 }
-template <bool thermostat> void stop_cluster(uint16_t ep, ClusterShutdownType reason) {
+template <typename T> void stop_cluster(uint16_t ep, ClusterShutdownType reason) {
     for (size_t i = 0; i < capacity; ++i) {
         auto &d = devices[i];
-        auto &s = server_for<thermostat>(i);
+        auto &[s, registered] = physical_servers<T>[i];
         if (d.ep != ep || !s.IsConstructed())
             continue;
-        bool &registered = thermostat ? d.thermostat_registered : d.registered;
         if (registered) {
             if (data_model::provider::get_instance().registry().Unregister(&s.Cluster(), reason) !=
                 CHIP_NO_ERROR) {
@@ -219,6 +222,12 @@ template <bool thermostat> void stop_cluster(uint16_t ep, ClusterShutdownType re
         return;
     }
 }
+template <typename T> bool remove_server(size_t slot, uint16_t ep) {
+    auto &s = physical_servers<T>[slot].instance;
+    if (s.IsConstructed())
+        stop_cluster<T>(ep, ClusterShutdownType::kPermanentRemove);
+    return !s.IsConstructed();
+}
 constexpr size_t record_size = 2 + bridge::EnrollmentId{}.size();
 using EndpointRecord = std::array<uint8_t, record_size>;
 struct NvsCloser {
@@ -229,8 +238,13 @@ struct NvsCloser {
 bool add_physical_sensors(endpoint_t *ep) {
     cluster::temperature_measurement::config_t temperature{};
     cluster::power_source::config_t battery{};
-    battery.status = 1; // The enrolled TRV is battery powered.
-    battery.feature_flags = cluster::power_source::feature::battery::get_id();
+    battery.features.battery.bat_replaceability =
+        uint8_t(PowerSource::BatReplaceabilityEnum::kUserReplaceable);
+    battery.features.replaceable.bat_quantity = 2;
+    std::snprintf(battery.features.replaceable.bat_replacement_description,
+                  sizeof(battery.features.replaceable.bat_replacement_description), "AA 1.5 V");
+    battery.feature_flags = cluster::power_source::feature::battery::get_id() |
+                            cluster::power_source::feature::replaceable::get_id();
     auto *power = cluster::power_source::create(ep, &battery, CLUSTER_FLAG_SERVER);
     return power &&
            cluster::power_source::attribute::create_bat_percent_remaining(power, nullable<uint8_t>(), 0,
@@ -286,10 +300,14 @@ esp_err_t create_endpoint(size_t slot, const bridge::EnrollmentId &id) {
                      cluster::get(ep, ValveConfigurationAndControl::Id), &level) == ESP_OK &&
                  endpoint::set_parent_endpoint(ep, endpoint::get(1)) == ESP_OK;
     if (!ready ||
-        cluster::set_init_and_shutdown_callbacks(cluster::get(ep, Valve::Id), start_cluster<false>,
-                                                 stop_cluster<false>) != ESP_OK ||
-        cluster::set_init_and_shutdown_callbacks(cluster::get(ep, Thermostat::Id), start_cluster<true>,
-                                                 stop_cluster<true>) != ESP_OK) {
+        cluster::set_init_and_shutdown_callbacks(cluster::get(ep, Valve::Id), start_cluster<PhysicalValve>,
+                                                 stop_cluster<PhysicalValve>) != ESP_OK ||
+        cluster::set_init_and_shutdown_callbacks(cluster::get(ep, Thermostat::Id),
+                                                 start_cluster<PhysicalThermostat>,
+                                                 stop_cluster<PhysicalThermostat>) != ESP_OK ||
+        cluster::set_init_and_shutdown_callbacks(cluster::get(ep, PowerSource::Id),
+                                                 start_cluster<PhysicalBattery>,
+                                                 stop_cluster<PhysicalBattery>) != ESP_OK) {
         endpoint::destroy(node, ep);
         return ESP_FAIL;
     }
@@ -309,7 +327,7 @@ esp_err_t create_endpoint(size_t slot, const bridge::EnrollmentId &id) {
     devices[slot].identity = id;
     devices[slot].ep = number;
     err = endpoint::enable(ep);
-    if (err != ESP_OK || !devices[slot].registered || !devices[slot].thermostat_registered) {
+    if (err != ESP_OK || !all_registered(slot)) {
         endpoint::destroy(node, ep);
         devices[slot] = {};
         return ESP_FAIL;
@@ -356,6 +374,12 @@ void observe_trv_firmware(size_t slot, const bridge::EnrollmentId &id, const bri
     portENTER_CRITICAL(&feed_lock);
     if (slot < capacity && feeds[slot].binding == id)
         feeds[slot].firmware = value;
+    portEXIT_CRITICAL(&feed_lock);
+}
+void observe_trv_health(size_t slot, const bridge::EnrollmentId &id, const bridge::TrvHealth &health) {
+    portENTER_CRITICAL(&feed_lock);
+    if (slot < capacity && feeds[slot].binding == id)
+        feeds[slot].health = health;
     portEXIT_CRITICAL(&feed_lock);
 }
 void record_trv_sensor_read(size_t slot, const bridge::EnrollmentId &id,
@@ -427,16 +451,9 @@ esp_err_t remove_trv_endpoint(size_t slot, const bridge::EnrollmentId &id) {
             if (auto rc = endpoint::destroy(node::get(), ep); rc != ESP_OK)
                 return rc;
         }
-        if (thermostats[slot].IsConstructed()) {
-            stop_cluster<true>(d.ep, ClusterShutdownType::kPermanentRemove);
-            if (thermostats[slot].IsConstructed())
-                return ESP_ERR_INVALID_STATE;
-        }
-        if (servers[slot].IsConstructed()) {
-            stop_cluster<false>(d.ep, ClusterShutdownType::kPermanentRemove);
-            if (servers[slot].IsConstructed())
-                return ESP_ERR_INVALID_STATE;
-        }
+        if (!remove_server<PhysicalBattery>(slot, d.ep) || !remove_server<PhysicalThermostat>(slot, d.ep) ||
+            !remove_server<PhysicalValve>(slot, d.ep))
+            return ESP_ERR_INVALID_STATE;
     }
     d = {};
     if (!has_record)
@@ -464,7 +481,7 @@ void publish_firmware(Published &d, bridge::TrvFirmware version) {
     }
     d.firmware = version;
 }
-void publish_sensors(Published &d, const bridge::TrvSensorSample *sample) {
+void publish_sensors(Published &d, PhysicalBattery &power, const bridge::TrvSensorSample *sample) {
     const auto temperature = sample ? std::optional<int16_t>(sample->measured_centi_c) : std::nullopt;
     if (temperature != d.temperature) {
         DataModel::Nullable<int16_t> value;
@@ -475,10 +492,10 @@ void publish_sensors(Published &d, const bridge::TrvSensorSample *sample) {
     }
     const auto battery = sample ? std::optional<uint8_t>(sample->battery_percent) : std::nullopt;
     if (battery != d.battery) {
-        auto value =
-            esp_matter_nullable_uint8(battery ? nullable<uint8_t>(*battery * 2) : nullable<uint8_t>());
-        if (attribute::update(d.ep, PowerSource::Id, PowerSource::Attributes::BatPercentRemaining::Id,
-                              &value) == ESP_OK)
+        DataModel::Nullable<uint8_t> value;
+        if (battery)
+            value.SetNonNull(*battery * 2);
+        if (power.SetBatPercentRemaining(value) == CHIP_NO_ERROR)
             d.battery = battery;
     }
 }
@@ -499,21 +516,26 @@ void publish_trv_positions() {
                 continue;
             }
         }
-        if (!d.registered || !d.thermostat_registered)
+        if (!all_registered(i))
             continue;
-        auto &server = servers[i].Cluster();
+        auto &server = physical_servers<PhysicalValve>[i].instance.Cluster();
         server.reconcile(feed);
         const bool bound = feed.binding && *feed.binding == d.identity;
         if (bound)
             publish_firmware(d, feed.firmware);
         const auto level = bound ? feed.sample.current(d.identity, now, stale_ms) : std::nullopt;
         server.publish_level(level);
-        publish_sensors(d, level && feed.sensors.fresh(now, stale_ms) ? &*feed.sensors.sample : nullptr);
+        auto &power = physical_servers<PhysicalBattery>[i].instance.Cluster();
+        power.publish_alarm(level ? feed.health.battery_low(now, stale_ms) : std::nullopt);
+        publish_sensors(d, power,
+                        level && feed.sensors.fresh(now, stale_ms) ? &*feed.sensors.sample : nullptr);
         const auto climate = level && now - feed.climate_ms < stale_ms ? feed.climate : std::nullopt;
-        thermostats[i].Cluster().publish(climate, d.temperature);
+        physical_servers<PhysicalThermostat>[i].instance.Cluster().publish(climate, d.temperature);
         if (level)
             d.last_publish = feed.sample.observed_ms;
         if (level.has_value() != d.reachable) {
+            LogErrorOnFailure(power.SetStatus(level ? PowerSource::PowerSourceStatusEnum::kActive
+                                                    : PowerSource::PowerSourceStatusEnum::kUnspecified));
             auto v = esp_matter_bool(level.has_value());
             if (attribute::update(d.ep, BridgedDeviceBasicInformation::Id,
                                   BridgedDeviceBasicInformation::Attributes::Reachable::Id, &v) == ESP_OK) {
@@ -563,6 +585,14 @@ void show_trv_positions(uint64_t now) {
             if (d.battery)
                 std::printf(" battery_percent=%u", unsigned(*d.battery));
             std::printf("\n");
+            const auto low = physical_servers<PhysicalBattery>[i].registered
+                                 ? physical_servers<PhysicalBattery>[i].instance.Cluster().battery_low()
+                                 : std::nullopt;
+            const bool fresh = d.reachable && feed.binding == d.identity && feed.health.fresh(now, stale_ms);
+            std::printf("Physical health slot=%u endpoint=%u calibrated=%d error_mask=%d battery_charge=%s\n",
+                        unsigned(i), unsigned(d.ep), fresh ? feed.health.calibration.value_or(-1) : -1,
+                        fresh ? feed.health.errors.value_or(-1) : -1,
+                        !low ? "unknown" : (*low ? "critical" : "ok"));
         }
     }
 }
