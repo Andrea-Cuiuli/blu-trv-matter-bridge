@@ -75,11 +75,23 @@ was 11%. The radiator displayed `013`, and the operator confirmed
 
 Two explicit bonded reads returned 13% (7.078 s and 5.472 s), and the bridge
 published 13% on Matter endpoint 11 after each. Both reads returned the
-original 20.0°C target, functions mask 160 and zero errors. This verifies
-manual position feedback through HA for this radiator. Automatic polling
-latency was unmeasured in this test. Shelly documents
+original 20.0°C target, functions mask 160 and zero errors. Shelly documents
 manual position control with the knob in its 1.2.6 release notes.
 [Shelly BLU firmware changelog](https://shelly-api-docs.shelly.cloud/docs-ble/changelog_mg27/)
+
+The operator then turned the dial back to `011` and left the HA controls
+untouched. The bridge's regular poll reported 10% on endpoint 11, and the
+operator confirmed `current_position: 10` on the HA valve. USB diagnostics
+showed the endpoint reachable, its target at 20.0°C and regulation disabled.
+This change propagated through Matter without an explicit BLE refresh. The
+time of the dial turn was not recorded, so end-to-end latency is unknown.
+
+The following automatic poll, approximately 302 seconds after the previous
+sample, again returned 10%. Its stored BLE result showed a successful bonded
+read lasting 1.893 seconds, with position 10%, target 20.0°C and functions
+mask 160. The bridge had recorded zero completed Matter valve commands since
+boot. The HA value matched the radiator's BLE report. The reason for the
+one-point difference from the dial display remains open for this adjustment.
 
 ## Original foundation validation
 

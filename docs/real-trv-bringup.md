@@ -348,10 +348,12 @@ before using this control in an automation.
 With automatic temperature control disabled on the tested 1.5.0 radiator, the
 physical dial adjusts the valve opening in percent. Use the climate action
 below to test the stored temperature target. To check a manual dial change,
-record the starting opening, the three digits on the radiator and the HA
-valve's `current_position`. Compare those with a fresh `trv_reconnect SLOT`
-readback. Keep the displayed selection and the reported position as separate
-observations. [Manual dial test](validation/results.md#manual-valve-dial)
+record the starting opening and the final three digits while the display is
+still lit. To check automatic reporting, watch `diag` through the next
+five-minute poll and compare `confirmed_position` with the HA valve's
+`current_position`. The sample's `age_ms` drops when the bridge receives fresh
+feedback. A separate `trv_reconnect SLOT` check requests an immediate BLE read.
+[Manual dial test](validation/results.md#manual-valve-dial)
 
 1. On the private console run `diag` and record the enrolled endpoint, current
    setpoint, regulator, opening and limits. Temperatures in the diagnostics
