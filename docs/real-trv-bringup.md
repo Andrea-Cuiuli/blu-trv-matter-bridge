@@ -345,6 +345,14 @@ before using this control in an automation.
 
 ## 9. Test a physical thermostat setpoint
 
+With automatic temperature control disabled on the tested 1.5.0 radiator, the
+physical dial adjusts the valve opening in percent. Use the climate action
+below to test the stored temperature target. To check a manual dial change,
+record the starting opening, the three digits on the radiator and the HA
+valve's `current_position`. Compare those with a fresh `trv_reconnect SLOT`
+readback. Keep the displayed selection and the reported position as separate
+observations. [Manual dial test](validation/results.md#manual-valve-dial)
+
 1. On the private console run `diag` and record the enrolled endpoint, current
    setpoint, regulator, opening and limits. Temperatures in the diagnostics
    are in hundredths of a degree Celsius. Pick an isolated radiator and a

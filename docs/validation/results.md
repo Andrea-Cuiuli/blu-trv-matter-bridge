@@ -66,6 +66,19 @@ USB showed connected BLE signal strength for the enrolled radiator after the
 bridge rebooted and on two bonded reconnects. A standard Home Assistant
 mapping remains open. [Measurements and protocol review](2026-11-28-ble-signal.md)
 
+### Manual valve dial
+
+On 2026-11-28, the operator saw `014` on the dial of a directly enrolled
+1.5.0 radiator with automatic regulation disabled. The prior confirmed
+opening was 11%. Two fresh bonded reads returned 13% (7.078 s and 5.472 s),
+and the bridge published 13% on Matter endpoint 11 after each. Both reads
+returned the original 20.0°C target, functions mask 160 and zero errors.
+The test issued only read requests. The cause of the one-point difference
+between display and readback is undetermined. The HA valve entity reading
+for this dial change is awaiting operator confirmation. Shelly documents
+manual position control with the knob in its 1.2.6 release notes.
+[Shelly BLU firmware changelog](https://shelly-api-docs.shelly.cloud/docs-ble/changelog_mg27/)
+
 ## Original foundation validation
 
 Recorded **2026-11-10** from the foundation working tree (no release tag). These are
