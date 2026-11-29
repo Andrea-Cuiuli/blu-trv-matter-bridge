@@ -5,8 +5,11 @@ The **BLU TRV Bridge** sidebar panel runs on Home Assistant. It uses the existin
 ## Install and open
 
 1. Commission the bridge in HA's Matter integration. Use S3 firmware **0.2.0** for the physical pairing button and confirmed regulator temperature source. If an earlier build appears as TEST_PRODUCT, update the S3 and re-interview the parent in Matter.
-2. In HACS, add **https://github.com/acuiuli/shelly-blu-matter-bridge** as a custom repository of type **Integration**, then download **BLU TRV Bridge Manager**. For a manual installation, copy the complete [blu_trv_bridge directory](../custom_components/blu_trv_bridge) into the HA configuration directory under `custom_components/blu_trv_bridge/`.
-3. Restart Home Assistant. Under **Settings → Devices & services → Add integration**, select **BLU TRV Bridge Manager**. Open **BLU TRV Bridge** in the sidebar as an administrator.
+2. Starting with Home Assistant 2026.11, HACS is built into **Settings → Marketplace**. Open it as an administrator and select **Add from link** in the upper-right corner. Connect GitHub if prompted.
+3. Enter `acuiuli/shelly-blu-matter-bridge` in **GitHub link** and select **Add**. If asked for the type, choose **Integration**. Open **BLU TRV Bridge Manager** and select **Install**.
+4. Complete the integration setup when it opens. If Home Assistant asks for a restart, follow the prompt. You can also finish setup under **Settings → Devices & services → Add integration → BLU TRV Bridge Manager**. Then open **BLU TRV Bridge** in the sidebar. [Home Assistant Marketplace instructions](https://www.home-assistant.io/integrations/marketplace/#custom-repositories)
+
+For a manual installation, copy the complete [blu_trv_bridge directory](../custom_components/blu_trv_bridge) into the HA configuration directory under `custom_components/blu_trv_bridge/`. Restart Home Assistant and add the integration under **Settings → Devices & services**.
 
 HA Core 2026.11.3, its Matter Python client 1.5.5 and the JavaScript Matter Server 9.3.0 are the reference combination. The bridge needs power and its Thread connection. HA can run on another machine. The panel requires no USB passthrough, Shelly account, extra server or network key.
 
