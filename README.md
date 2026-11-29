@@ -99,7 +99,7 @@ must be reviewed together when upgrading.
 - [Gateway OTA and separate TRV update investigation](docs/updates.md)
 - [Validation gates](docs/validation/README.md), [current results](docs/validation/results.md)
 - [Contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [conduct](CODE_OF_CONDUCT.md)
-- [Dependency notices](THIRD_PARTY_NOTICES.md), [release conventions](docs/releases.md)
+- [Numbered releases and release notes](https://github.com/acuiuli/shelly-blu-matter-bridge/releases), [release conventions](docs/releases.md), [dependency notices](THIRD_PARTY_NOTICES.md)
 
 The initial target is four TRVs per gateway. A pilot requires at least 14 consecutive
 days without manual recovery, then seven valves across two gateways. Standard Matter

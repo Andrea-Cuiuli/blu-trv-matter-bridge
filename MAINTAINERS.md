@@ -3,8 +3,12 @@
 Repository owner and initial code owner: [@acuiuli](https://github.com/acuiuli).
 Contributors retain copyright in their work. The maintainer reviews design boundaries,
 DCO checks, tests, dependency changes, reports, releases and security coordination.
-Changes should be reviewable as a pull request; require CI and code-owner review in
-branch protection before accepting external contributions.
+During 0.x the maintainer may push directly to `main`. External contributors use
+pull requests with maintainer review. As a release gate for v1.0.0, protect
+`main` and require pull requests and passing CI for everyone, including admins.
+With a single maintainer, requiring an independent approval would prevent the
+owner from merging their own PR. Enable required code-owner approval when a
+second active reviewer can approve maintainer changes. [Branch protection at 1.0](docs/releases.md#protect-main-at-100)
 
 The owner maintains private vulnerability reporting, the conduct reporting links,
 and the required checks on the default branch. Review source history and release

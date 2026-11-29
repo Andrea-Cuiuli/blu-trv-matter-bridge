@@ -9,6 +9,8 @@ The **BLU TRV Bridge** sidebar panel runs on Home Assistant. It uses the existin
 3. Enter `acuiuli/shelly-blu-matter-bridge` in **GitHub link** and select **Add**. If asked for the type, choose **Integration**. Open **BLU TRV Bridge Manager** and select **Install**.
 4. Complete the integration setup when it opens. If Home Assistant asks for a restart, follow the prompt. You can also finish setup under **Settings → Devices & services → Add integration → BLU TRV Bridge Manager**. Then open **BLU TRV Bridge** in the sidebar. [Home Assistant Marketplace instructions](https://www.home-assistant.io/integrations/marketplace/#custom-repositories)
 
+Marketplace installs numbered [GitHub Releases](https://github.com/acuiuli/shelly-blu-matter-bridge/releases). To switch from a development commit, refresh information on the repository page and install the numbered update. If your installation follows `main`, use **⋮ → Install another version** to select the release. Restart Home Assistant to load the updated manager. [Marketplace updates](https://www.home-assistant.io/integrations/marketplace/#keeping-installations-up-to-date)
+
 For a manual installation, copy the complete [blu_trv_bridge directory](../custom_components/blu_trv_bridge) into the HA configuration directory under `custom_components/blu_trv_bridge/`. Restart Home Assistant and add the integration under **Settings → Devices & services**.
 
 HA Core 2026.11.3, its Matter Python client 1.5.5 and the JavaScript Matter Server 9.3.0 are the reference combination. The bridge needs power and its Thread connection. HA can run on another machine. The panel requires no USB passthrough, Shelly account, extra server or network key.

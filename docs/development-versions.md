@@ -28,7 +28,7 @@ The installation upgraded Better Thermostat to official 2.0.0. Its [client requi
 
 - **Check repository, formatting and host tests** runs on pushes to `main`, on pull
   requests and on manual dispatch. One Linux job checks documentation, release-tool
-  tests, PR sign-offs, C++ formatting and host tests. It installs the three pinned
+  tests, Conventional Commit subjects and DCO sign-offs on pushes and PRs, C++ formatting and host tests. It installs the three pinned
   host tools directly on the runner and has a five-minute timeout.
 - **Manually build ESP32-S3 and H2 firmware and audit dependencies** runs only on
   manual dispatch. Use it when a hardware milestone, toolchain change or release
