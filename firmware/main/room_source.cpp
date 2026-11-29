@@ -15,6 +15,7 @@
 #include <esp_timer.h>
 #include <limits>
 #include <nvs.h>
+#include <platform/CHIPDeviceLayer.h>
 
 namespace {
 using namespace chip;
@@ -164,6 +165,16 @@ struct ReadJob {
         if (err != CHIP_NO_ERROR)
             self->finish(err);
     }
+    static void open_session(intptr_t context) {
+        auto *job = reinterpret_cast<ReadJob *>(context);
+        if (job->version != generation[job->slot] || now_ms() >= job->deadline ||
+            (job->mode == ReadMode::bound && selected(slots[job->slot].ep) != job->source)) {
+            job->finish(CHIP_ERROR_INCORRECT_STATE);
+            return;
+        }
+        Server::GetInstance().GetCASESessionManager()->FindOrEstablishSession(job->source.peer,
+                                                                              &job->connected, &job->failed);
+    }
     void start(size_t i, Source src, ReadMode m) {
         slot = i;
         source = src;
@@ -172,8 +183,11 @@ struct ReadJob {
         active = true;
         deadline = now_ms() + 60000;
         slots[i].last_centi.reset();
-        Server::GetInstance().GetCASESessionManager()->FindOrEstablishSession(source.peer, &connected,
-                                                                              &failed);
+        // A cached CASE session can invoke on_connected inline. Run the read on the Matter task
+        // even when the USB console initiated it.
+        auto err = DeviceLayer::PlatformMgr().ScheduleWork(open_session, reinterpret_cast<intptr_t>(this));
+        if (err != CHIP_NO_ERROR)
+            finish(err);
     }
 };
 std::array<ReadJob, count> reads;

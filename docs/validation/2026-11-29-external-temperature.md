@@ -1,9 +1,9 @@
 # External room temperature on a directly enrolled radiator
 
-The bridge delivered 18.4°C to one radiator over BLE and restored internal
-sensing. The first read from a real IKEA Matter sensor reached the device
-and returned UnsupportedAccess. End-to-end operation requires permission
-from the sensor. For installations using valve-only control, HA can already
+One directly enrolled radiator confirmed both a USB-supplied reading of
+18.4°C and a reading of 20.4°C from an IKEA Matter sensor. Independent
+encrypted reconnects verified the return to internal sensing after each test.
+For installations using valve-only control, HA can already
 consume the room sensor itself and send a percentage to the bridge using a
 valve-capable automation. That path works independently of the room sensor's
 radio protocol. [HA valve actions and compatibility](../home-assistant.md)
@@ -83,6 +83,38 @@ the board recovered endpoint 11 and its BLE bond. The first scheduled poll
 returned packet 177, internal sensing, a 19% opening and zero errors.
 A second read from the IKEA sensor returned the same access denial.
 
+### One-time delivery from an IKEA sensor
+
+After the operator granted the bridge View access to Temperature Measurement
+on endpoint 1, a read returned 20.38°C. A separate one-time transfer fetched
+a fresh 20.36°C on the same fabric. The bridge rounded that reading to the
+radiator's native resolution. A repeat request from the USB console had
+previously timed out before delivering a reading. Internal sensing was
+verified before retrying. The successful trial used the same S3 image.
+
+| Operation | BLE duration | BTHome packet ID | External temperature |
+| --- | --- | --- | --- |
+| Send the fresh IKEA reading | 16.479 s | 12 | 20.4°C |
+| Independent encrypted reconnect | 7.896 s | 14 | 20.4°C |
+| Restore internal sensing | 12.983 s | 23 | Absent |
+| Independent encrypted reconnect | 7.666 s | 25 | Absent |
+
+The final reconnect returned 19% opening, a 20.0°C target, regulator off and
+zero errors. The test used a temporary source. Persistent binding, loss of
+sensor access during operation and regulator-on behavior remain unqualified.
+
+The next S3 application schedules the start of a Matter sensor read on the
+Matter task, including when the USB console requests a read over an existing
+session. After installation the board's device information provider reported
+the product name **BLU TRV Matter Bridge**. It recovered the enrolled endpoint
+and its bond. Two consecutive reads from the IKEA sensor returned 20.35°C.
+The next one-time transfer also read 20.35°C. BTHome packets 63 and 65
+confirmed 20.4°C on the write and a fresh reconnect. Packets 75 and 77
+omitted external temperature on restoration and the final reconnect. The
+valve reported 19%, target 20.0°C, regulator off and zero errors.
+S3 application SHA-256 was
+`2c6598d7a6e1ab16ac884434a7aaed8860de36dc349bc64a92c377e2a9f06b59`.
+
 ## Which sources can supply a room reading
 
 | Room sensor and control arrangement | Feasibility |
@@ -102,8 +134,7 @@ room measurement. [Thermostat device type](https://github.com/espressif/connecte
 [HA Matter controller scope](https://www.home-assistant.io/integrations/matter/#using-a-matter-bridge) ·
 [HA Core 2026.11.3 climate actions](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/matter/climate.py#L287-L332)
 
-To qualify the Matter sensor path, verify access to one sensor on the same
-fabric, forward a known reading and confirm it in a new bonded BTHome sample.
-Repeat with a missing or stale source, verify the vendor-supported return
+To qualify continuous operation, configure a persistent binding and repeat
+with a missing or stale source. Verify the vendor-supported return
 to internal sensing, and confirm the original target, opening and regulator
 setting. General HA-entity input has its own acceptance gate.

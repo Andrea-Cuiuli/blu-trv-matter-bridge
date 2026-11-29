@@ -3,6 +3,12 @@
 The bridge exposes the installed radiator through HA's Matter integration. Which
 software can drive it depends on the entity or protocol that software accepts.
 
+For everyday control, open the radiator's device page for its valve, climate,
+battery, availability and installed firmware. The prototype pairs new radiators
+over USB. A temporary direct room-sensor test currently uses Matter Server to
+grant access. The [proposed HA management screen](architecture.md#proposed-management-experience)
+would guide enrollment and configure a sensor by room and name.
+
 In valve-only mode, the HA thermostat can use its configured room-temperature
 entity to calculate an opening and send that percentage to the Matter valve.
 The room sensor can use a different integration from the radiator. Feeding a

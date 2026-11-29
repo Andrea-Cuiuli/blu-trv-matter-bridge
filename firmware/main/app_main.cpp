@@ -28,6 +28,7 @@
 #include <openthread/thread_ftd.h>
 #include <platform/CHIPDeviceLayer.h>
 #include <platform/ConnectivityManager.h>
+#include <platform/DeviceInstanceInfoProvider.h>
 #include <platform/ESP32/OpenthreadLauncher.h>
 #include <setup_payload/OnboardingCodesUtil.h>
 
@@ -370,6 +371,10 @@ static int sim_valve_command(int argc, char **argv) {
     return 0;
 }
 static void show_simulator_state(intptr_t) {
+    char product_name[33]{};
+    auto *info = chip::DeviceLayer::GetDeviceInstanceInfoProvider();
+    if (info && info->GetProductName(product_name, sizeof(product_name)) == CHIP_NO_ERROR)
+        std::printf("Matter product name=%s\n", product_name);
     auto now = now_ms();
     for (size_t d = 0; d < bridge::device_count; ++d) {
         const auto &s = engine.state(d);

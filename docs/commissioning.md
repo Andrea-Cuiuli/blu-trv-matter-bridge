@@ -11,6 +11,14 @@ Flash only after the two serial devices have been identified without ambiguity.
 
 ## Join the existing network
 
+The root product name is **BLU TRV Matter Bridge**. Give each installed bridge
+a room or installation name in HA, such as **BLU TRV Bridge 1**. Matter Server
+uses the Matter node label when set and falls back to the product name. Older
+prototype images used the SDK product name `TEST_PRODUCT`. On USB, `diag`
+prints the product name returned by the running firmware. A parent-device
+re-interview can refresh cached product information after an application update.
+[Matter Server name selection](https://github.com/matter-js/matterjs-server/blob/v1.5.0/packages/dashboard/src/util/node-name.ts)
+
 1. Confirm the existing border router and HA Matter integration work with a known
    Thread device. Confirm local IPv6 and multicast discovery between HA and the BR.
 2. Build and flash the [prototype](prototype.md), preserving identity and credentials

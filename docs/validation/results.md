@@ -83,6 +83,9 @@ and back to OK. The operator also confirmed the interval in HA History.
 On one enrolled radiator, separate encrypted connections confirmed a temporary
 18.4°C external reading and its removal after restoration of the internal sensor.
 The radiator remained 19% open with a 20.0°C target and automatic regulation off.
+With read access on an IKEA Matter sensor, the bridge subsequently received
+20.36°C and confirmed 20.4°C on the radiator. An independent reconnect
+confirmed restoration after that test.
 [External temperature and source compatibility](2026-11-29-external-temperature.md)
 
 ### Manual valve dial
