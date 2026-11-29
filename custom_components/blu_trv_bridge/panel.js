@@ -140,7 +140,7 @@ class BridgePanel extends HTMLElement {
       }));
       box.append(button("Refresh TRVs", () => this.run(() => this.call("interview",b.key),"TRV list refreshed.")));
       if (!b.radiators.length) box.append(element("p","No enrolled TRVs are visible. If one is already paired, select Refresh TRVs."));
-      if (b.device) box.append(link("HA bridge device", "/config/devices/device/" + b.device));
+      if (b.device) box.append(link("Open bridge device", "/config/devices/device/" + b.device));
       if (this.enrolling?.bridge === b.key) this.enroll(box,b);
       this.gatewayUpdate(box,b);
       for (const r of b.radiators) this.trv(box,r);
@@ -218,7 +218,7 @@ class BridgePanel extends HTMLElement {
     box.append(panel);
     const dl = element("dl");
     this.live.set(r.key,dl); panel.append(dl);
-    if (r.device) panel.append(link("HA TRV device", "/config/devices/device/" + r.device));
+    if (r.device) panel.append(link("Open TRV device", "/config/devices/device/" + r.device));
     if (r.identified === false) {
       panel.append(element("p","The bridge reports this TRV. Select Refresh TRVs to confirm its identity and enable the controls."));
       return;
@@ -309,4 +309,5 @@ class BridgePanel extends HTMLElement {
     settings.append(element("p","The H2 Thread radio uses a separate USB firmware image."));
   }
 }
-if (!customElements.get("blu-trv-bridge-panel")) customElements.define("blu-trv-bridge-panel",BridgePanel);
+const panelName = "blu-trv-bridge-panel-" + new URL(import.meta.url).searchParams.get("v");
+if (!customElements.get(panelName)) customElements.define(panelName, BridgePanel);

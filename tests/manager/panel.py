@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise the mobile panel in Chromium with an in-memory Home Assistant connection."""
 
+import json
 import os
 from pathlib import Path
 
@@ -8,6 +9,9 @@ from playwright.sync_api import expect, sync_playwright
 
 PANEL = (
     Path(__file__).resolve().parents[2] / "custom_components/blu_trv_bridge/panel.js"
+)
+version = json.loads(PANEL.with_name("manifest.json").read_text())["version"].replace(
+    ".", "-"
 )
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(
@@ -21,13 +25,23 @@ with sync_playwright() as playwright:
         lambda route: route.fulfill(content_type="text/html", body="<body></body>"),
     )
     page.goto("http://manager.test/")
-    page.add_script_tag(path=PANEL)
+    # A running HA tab can already have the original panel registered.
     page.evaluate("""() => {
+      customElements.define('blu-trv-bridge-panel', class extends HTMLElement {});
+    }""")
+    module_url = f"http://manager.test/blu_trv_bridge_assets/panel.js?v={version}"
+    page.route(
+        module_url,
+        lambda route: route.fulfill(content_type="text/javascript", path=PANEL),
+    )
+    page.add_script_tag(type="module", url=module_url)
+    page.evaluate(
+        """(panelName) => {
       const s = {key:'27/1', name:'Room sensor', ep:1, temperature:19.2, available:true};
-      const r = {key:'29/11/one',name:'TRV',mode:0,position:0,available:true,battery:37};
+      const r = {key:'29/11/one',device:'trv-id',name:'TRV',mode:0,position:0,available:true,battery:37};
       const b = {key:'29',name:'My bridge',device:'abc',version:3,pairing_modes:['valve_only','regulated'],firmware:'0.1.0',available:true,radiators:[r]};
       const data = {bridges:[b],sensors:[s],areas:{bath:'Bathroom'}};
-      const panel = document.createElement('blu-trv-bridge-panel'); window.panel=panel;
+      const panel = document.createElement(panelName); window.panel=panel;
       let source = [];
       window.calls = [];
       panel.hass = {callWS:async ({action,key,data:args}) => {
@@ -42,7 +56,9 @@ with sync_playwright() as playwright:
       window.showExisting=yes=>{b.radiators=yes?[r]:[];return panel.refresh(true);};
       window.discover=()=>{b.radiators.push({...r,key:'29/12/two',name:'New TRV',mode:4});return panel.refresh(true)};
       document.body.append(panel);
-    }""")
+    }""",
+        f"blu-trv-bridge-panel-{version}",
+    )
     page.evaluate("showExisting(false)")
     expect(
         page.get_by_text("No enrolled TRVs are visible.", exact=False)
@@ -54,6 +70,12 @@ with sync_playwright() as playwright:
     page.evaluate("showExisting(true)")
     page.evaluate("() => {panel.remove(); document.body.append(panel)}")
     expect(page.get_by_role("heading", name="TRV", exact=True)).to_be_visible()
+    expect(
+        page.get_by_role("link", name="Open bridge device", exact=True)
+    ).to_have_attribute("href", "/config/devices/device/abc")
+    expect(
+        page.get_by_role("link", name="Open TRV device", exact=True)
+    ).to_have_attribute("href", "/config/devices/device/trv-id")
     page.get_by_text("Heating controls", exact=True).click()
     page.get_by_label("Opening (%)").fill("20")
     page.get_by_role("button", name="Set opening").click()
@@ -70,7 +92,7 @@ with sync_playwright() as playwright:
     page.get_by_label("Room", exact=True).select_option("bath")
     page.get_by_role("button", name="Save", exact=True).click()
     expect(page.get_by_role("heading", name="Bath TRV · Bathroom")).to_be_visible()
-    page.get_by_role("button", name="Add a TRV").click()
+    page.get_by_role("button", name="Add a TRV", exact=True).click()
     page.get_by_label("Control mode").select_option("4")
     page.get_by_role("button", name="Start pairing").click()
     assert page.evaluate(

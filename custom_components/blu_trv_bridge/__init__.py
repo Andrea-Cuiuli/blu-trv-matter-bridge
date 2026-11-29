@@ -11,6 +11,7 @@ from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.components.http.const import KEY_HASS, KEY_HASS_USER
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.loader import async_get_integration
 
 from .manager import DEVICE_ERRORS, DOMAIN, Manager
 from .ota import MAX_IMAGE
@@ -102,13 +103,16 @@ async def async_setup_entry(hass, entry):
     entry.async_on_unload(
         async_track_time_interval(hass, manager.retry_cleanup, timedelta(minutes=10))
     )
+    integration = await async_get_integration(hass, DOMAIN)
+    panel_version = str(integration.version).replace(".", "-")
+    # A browser tab keeps custom element definitions across HA restarts.
     await panel_custom.async_register_panel(
         hass,
         ROUTE,
-        "blu-trv-bridge-panel",
+        f"blu-trv-bridge-panel-{panel_version}",
         sidebar_title="BLU TRV Bridge",
         sidebar_icon="mdi:radiator",
-        module_url=ASSETS + "/panel.js?v=0.2.0",
+        module_url=f"{ASSETS}/panel.js?v={panel_version}",
         require_admin=True,
     )
     return True

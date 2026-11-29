@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock, patch
 
+from homeassistant import loader
 from homeassistant.components import frontend
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
@@ -25,6 +26,7 @@ from custom_components.blu_trv_bridge.ota import validate
 async def test():
     with TemporaryDirectory() as tmp:
         hass = HomeAssistant(tmp)
+        loader.async_setup(hass)
         await ar.async_load(hass, load_empty=True)
         hass.data[frontend.DATA_PANELS] = {}
         hass.http = Mock()
@@ -34,7 +36,15 @@ async def test():
         entry = Mock()
         with patch.object(Manager, "load", AsyncMock()):
             await integration.async_setup_entry(hass, entry)
-        assert hass.data[frontend.DATA_PANELS]["blu-trv-bridge"].require_admin
+        panel = hass.data[frontend.DATA_PANELS]["blu-trv-bridge"]
+        assert panel.require_admin
+        version = str(
+            (await loader.async_get_integration(hass, integration.DOMAIN)).version
+        )
+        suffix = version.replace(".", "-")
+        custom = panel.config["_panel_custom"]
+        assert custom["module_url"] == f"/blu_trv_bridge_assets/panel.js?v={suffix}"
+        assert custom["name"] == f"blu-trv-bridge-panel-{suffix}"
         manager = hass.data[integration.DOMAIN]
 
         def node(number, attributes, eps):

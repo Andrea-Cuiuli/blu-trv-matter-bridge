@@ -15,7 +15,7 @@ HA Core 2026.11.3, its Matter Python client 1.5.5 and the JavaScript Matter Serv
 
 ## Find an existing TRV
 
-Open the commissioned bridge card. The manager lists physical TRVs automatically, including unavailable ones. If a TRV you previously enrolled is missing, choose **Refresh TRVs**. This re-interviews the bridge and reads its endpoint lists and TRV identities over Matter. An endpoint with incomplete identity information can appear with read-only readings until its identity is confirmed. Existing enrollments, bonds and settings survive this refresh.
+Open the commissioned bridge card. **Open bridge device** takes you to the bridge’s device page in Home Assistant. The manager lists physical TRVs automatically, including unavailable ones. If a TRV you previously enrolled is missing, choose **Refresh TRVs**. This re-interviews the bridge and reads its endpoint lists and TRV identities over Matter. An endpoint with incomplete identity information can appear with read-only readings until its identity is confirmed. Existing enrollments, bonds and settings survive this refresh.
 
 ## Add a TRV
 
@@ -33,7 +33,7 @@ Open **Regulator room sensor**, select a sensor by name and area, then select **
 
 ## Read and control heating
 
-On each TRV card, the opening, setpoint, temperatures, battery, regulator mode and general fault reflect the last available Matter report. **Last HA report** timestamps an HA entity update. USB diagnostics include the downstream BLE sample age. **Heating controls** calls the native HA valve and climate services on that enrolled device. **HA TRV device** opens its standard entities, history and automation controls. A submitted command is confirmed when the TRV reports its new value.
+On each TRV card, the opening, setpoint, temperatures, battery, regulator mode and general fault reflect the last available Matter report. **Last HA report** timestamps an HA entity update. USB diagnostics include the downstream BLE sample age. **Heating controls** calls the native HA valve and climate services on that enrolled device. **Open TRV device** takes you to that TRV’s Home Assistant device page, where you can find its entities, history and automations. A submitted command is confirmed when the TRV reports its new value.
 
 ## Update firmware
 
