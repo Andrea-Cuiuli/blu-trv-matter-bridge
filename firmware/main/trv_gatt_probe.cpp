@@ -5,7 +5,9 @@
 #include "bridge/trv_position_write.hpp"
 #include "bridge/trv_readback.hpp"
 #include "matter_trv_position.h"
+#include "room_source.h"
 #include "trv_binding_store.h"
+#include "trv_room_rpc.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -48,10 +50,11 @@ enum class Operation {
     position,
     set_position,
     matter_position,
-    matter_setpoint
+    matter_setpoint,
+    room
 };
-const char *operations[] = {"probe",    "enroll",       "reconnect",       "valve_only",     "repair",
-                            "position", "set_position", "matter_position", "matter_setpoint"};
+const char *operations[] = {"probe",    "enroll",       "reconnect",       "valve_only",      "repair",
+                            "position", "set_position", "matter_position", "matter_setpoint", "room"};
 bool writes_position(Operation op) {
     return op == Operation::set_position || op == Operation::matter_position;
 }
@@ -83,6 +86,10 @@ ble_npl_callout timeout;
 ble_npl_callout position_followup;
 bridge::TrvPositionWrite position_request;
 bridge::TrvSetpointWrite setpoint_request;
+RoomRequest room_request;
+std::optional<uint8_t> room_packet;
+bool room_ack = false;
+ble_npl_callout room_verify;
 bool verifying_setpoint = false;
 bool setpoint_observed_after_write = false;
 bridge::EnrollmentId requested_identity{};
@@ -150,6 +157,11 @@ void phase(Phase value) {
     portEXIT_CRITICAL(&snapshot_lock);
 }
 void finish(int result) {
+    if (operation == Operation::room) {
+        cancel_room_rpc();
+        ble_npl_callout_stop(&room_verify);
+        room_rpc_finished(selected_slot, room_request, result);
+    }
     ble_npl_callout_stop(&timeout);
     ble_npl_callout_stop(&position_followup);
     if (writes_position(operation) && snapshot.submitted && !snapshot.later_position)
@@ -446,6 +458,65 @@ void apply_setpoint(const bridge::TrvClimate &live) {
     snapshot.submitted = true;
     portEXIT_CRITICAL(&snapshot_lock);
 }
+bool may_send_room_rpc() {
+    return active.load() && !stopping && operation == Operation::room && secure_peer() &&
+           room_request_current(selected_slot, room_request);
+}
+void room_sample_again(ble_npl_event *);
+int room_sample_read(uint16_t conn, const ble_gatt_error *error, ble_gatt_attr *attr, void *) {
+    if (stopping || !active.load() || operation != Operation::room || conn != connection)
+        return 0;
+    if (!may_send_room_rpc() || error->status || !attr || !attr->om) {
+        disconnect(error->status ? error->status : BLE_HS_EAPP);
+        return 0;
+    }
+    uint8_t bytes[64];
+    size_t size = OS_MBUF_PKTLEN(attr->om);
+    auto sample =
+        size <= sizeof(bytes) && size + 1 < ble_att_mtu(conn) && !os_mbuf_copydata(attr->om, 0, size, bytes)
+            ? bridge::decode_trv_sensor_sample(bytes, size)
+            : std::nullopt;
+    if (!sample) {
+        disconnect(BLE_HS_EBADDATA);
+        return 0;
+    }
+    if (!room_ack) {
+        if (room_request.deci_c && !room_request.previously_owned &&
+            ((room_request.valve_only_trial && sample->external_deci_c) ||
+             !mark_room_owned(selected_slot, requested_identity))) {
+            disconnect(BLE_HS_EAPP);
+            return 0;
+        }
+        room_packet = sample->packet_id;
+        phase(Phase::configuring);
+        int rc = start_room_rpc(conn, room_request.deci_c, may_send_room_rpc, [](int result) {
+            if (result || !may_send_room_rpc()) {
+                disconnect(result ? result : BLE_HS_EAPP);
+                return;
+            }
+            room_ack = true;
+            room_sample_again(nullptr);
+        });
+        if (rc)
+            disconnect(rc);
+    } else if (sample->packet_id != room_packet && sample->external_deci_c == room_request.deci_c) {
+        portENTER_CRITICAL(&snapshot_lock);
+        snapshot.sensor_result = 0;
+        snapshot.sensor_sample = sample;
+        portEXIT_CRITICAL(&snapshot_lock);
+        disconnect(0);
+    } else if (int rc = ble_npl_callout_reset(&room_verify, ble_npl_time_ms_to_ticks32(1200)))
+        disconnect(rc);
+    return 0;
+}
+void room_sample_again(ble_npl_event *) {
+    if (stopping || !active.load() || operation != Operation::room)
+        return;
+    int rc =
+        sample_handle ? ble_gattc_read(connection, sample_handle, room_sample_read, nullptr) : BLE_HS_ENOENT;
+    if (rc)
+        disconnect(rc);
+}
 void reads_complete() {
     if (operation == Operation::probe) {
         disconnect(successes ? 0 : BLE_HS_ENOENT);
@@ -453,7 +524,8 @@ void reads_complete() {
     }
     const bool poll = operation == Operation::position;
     if (!snapshot.values[position_field] || (!poll && successes < first_limit) || !secure_peer() ||
-        ((poll || writes_position(operation) || operation == Operation::matter_setpoint) &&
+        ((poll || writes_position(operation) || operation == Operation::matter_setpoint ||
+          operation == Operation::room) &&
          bindings.slots[selected_slot].state != bridge::EnrollmentState::verified)) {
         disconnect(BLE_HS_EAUTHEN);
         return;
@@ -473,6 +545,16 @@ void reads_complete() {
                        {uint64_t(esp_timer_get_time() / 1000),
                         snapshot.values[size_t(bridge::TrvReadField::calibration)],
                         snapshot.values[size_t(bridge::TrvReadField::errors)]});
+    if (operation == Operation::room) {
+        if (!may_send_room_rpc() || (room_request.valve_only_trial && (snapshot.values[3].value_or(1) & 1))) {
+            disconnect(BLE_HS_EAPP);
+            return;
+        }
+        room_ack = false;
+        room_packet.reset();
+        room_sample_again(nullptr);
+        return;
+    }
     if (poll || operation == Operation::matter_setpoint) {
         auto climate = climate_readback();
         observe_trv_climate(selected_slot, bindings.slots[selected_slot].identity, climate);
@@ -716,7 +798,8 @@ void start_probe(ble_npl_event *) {
             finish(BLE_HS_ENOENT);
             return;
         }
-        if ((operation == Operation::matter_position || operation == Operation::matter_setpoint) &&
+        if ((operation == Operation::matter_position || operation == Operation::matter_setpoint ||
+             operation == Operation::room) &&
             binding.identity != requested_identity) {
             finish(BLE_HS_ENOENT);
             return;
@@ -771,7 +854,8 @@ void start_probe(ble_npl_event *) {
         } else {
             if (binding.state == bridge::EnrollmentState::empty ||
                 ((operation == Operation::valve_only || operation == Operation::position ||
-                  writes_position(operation) || operation == Operation::matter_setpoint) &&
+                  writes_position(operation) || operation == Operation::matter_setpoint ||
+                  operation == Operation::room) &&
                  binding.state != bridge::EnrollmentState::verified)) {
                 finish(BLE_HS_ENOENT);
                 return;
@@ -793,9 +877,11 @@ void start_probe(ble_npl_event *) {
     bonding_overridden = true;
     phase(Phase::connecting);
     if (ble_npl_callout_reset(
-            &timeout, ble_npl_time_ms_to_ticks32(operation == Operation::probe
-                                                     ? 20000
-                                                     : (writes_position(operation) ? 45000 : 30000))) !=
+            &timeout,
+            ble_npl_time_ms_to_ticks32(
+                operation == Operation::probe
+                    ? 20000
+                    : ((writes_position(operation) || operation == Operation::room) ? 45000 : 30000))) !=
         BLE_NPL_OK) {
         finish(BLE_HS_ENOMEM);
         return;
@@ -923,7 +1009,7 @@ bool selected_address(const char *text, ble_addr_t &selected, bool pairing_requi
 }
 int queue_operation(Operation selected_operation, size_t slot, const ble_addr_t &target,
                     bridge::TrvPositionWrite request = {}, const bridge::EnrollmentId &identity = {},
-                    bridge::TrvSetpointWrite setpoint = {}) {
+                    bridge::TrvSetpointWrite setpoint = {}, RoomRequest room = {}) {
     if (ble_diagnostic_scan_active() || !ble_hs_synced())
         return 1;
     bool expected = false;
@@ -934,6 +1020,7 @@ int queue_operation(Operation selected_operation, size_t slot, const ble_addr_t 
     selected_slot = slot;
     position_request = request;
     setpoint_request = setpoint;
+    room_request = room;
     requested_identity = identity;
     portENTER_CRITICAL(&snapshot_lock);
     snapshot = {};
@@ -977,6 +1064,10 @@ esp_err_t forget_slot(size_t slot, const std::optional<std::array<uint8_t, 6>> &
     bridge::Enrollment table;
     if (auto rc = load_trv_bindings(table); rc != ESP_OK)
         return rc;
+    if (slot < table.slots.size() && !room_may_forget(slot, table.slots[slot].identity)) {
+        std::printf("Restore the internal room sensor before removing this enrollment\n");
+        return ESP_ERR_INVALID_STATE;
+    }
     if (!table.begin_removal(slot, expected_peer))
         return ESP_ERR_NOT_FOUND;
     if (auto rc = save_trv_bindings(table); rc != ESP_OK)
@@ -1100,8 +1191,16 @@ bool queue_matter_setpoint(size_t slot, const bridge::EnrollmentId &id, const br
                             uint64_t(esp_timer_get_time() / 1000) + 15000}) == 0;
 }
 
+bool queue_room_rpc(size_t slot, const bridge::EnrollmentId &id, const RoomRequest &request) {
+    return slot < bridge::Enrollment::capacity &&
+           queue_operation(Operation::room, slot, {}, {}, id, {}, request) == 0;
+}
 bool trv_gatt_probe_active() { return active.load(); }
 void register_trv_gatt_probe() {
+    init_room_rpc();
+    register_room_console();
+    ESP_ERROR_CHECK(
+        ble_npl_callout_init(&room_verify, nimble_port_get_dflt_eventq(), room_sample_again, nullptr));
     ESP_ERROR_CHECK(ble_uuid_from_str(&sample_uuid, "d52246df-98ac-4d21-be1b-70d5f66a5ddb") == 0 ? ESP_OK
                                                                                                  : ESP_FAIL);
     ESP_ERROR_CHECK(ble_uuid_from_str(&service_uuid, "de8a5aac-a99b-c315-0c80-60d4cbb51225") == 0 ? ESP_OK

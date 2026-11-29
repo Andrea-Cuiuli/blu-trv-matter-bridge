@@ -3,6 +3,7 @@
 #include "bridge/trv_readback.hpp"
 #include "physical_battery.h"
 #include "physical_thermostat.h"
+#include "room_source.h"
 #include "trv_binding_store.h"
 #include "trv_gatt_probe.h"
 #include "trv_valve_cluster.h"
@@ -15,6 +16,7 @@
 #include <data_model_provider/esp_matter_data_model_provider.h>
 #include <esp_log.h>
 #include <esp_matter.h>
+#include <esp_matter_client.h>
 #include <esp_timer.h>
 #include <nvs.h>
 #include <type_traits>
@@ -247,10 +249,22 @@ bool add_physical_sensors(endpoint_t *ep) {
     battery.feature_flags = cluster::power_source::feature::battery::get_id() |
                             cluster::power_source::feature::replaceable::get_id();
     auto *power = cluster::power_source::create(ep, &battery, CLUSTER_FLAG_SERVER);
-    return power &&
-           cluster::power_source::attribute::create_bat_percent_remaining(power, nullable<uint8_t>(), 0,
-                                                                          200) &&
-           cluster::temperature_measurement::create(ep, &temperature, CLUSTER_FLAG_SERVER);
+    static bool initialized_binding = false;
+    const bool needs_binding_init =
+        !initialized_binding &&
+        endpoint::get_cluster_count(chip::kInvalidEndpointId, Binding::Id, CLUSTER_FLAG_SERVER) == 0;
+    bool ready =
+        power &&
+        cluster::power_source::attribute::create_bat_percent_remaining(power, nullable<uint8_t>(), 0, 200) &&
+        cluster::temperature_measurement::create(ep, &temperature,
+                                                 CLUSTER_FLAG_SERVER | CLUSTER_FLAG_CLIENT) &&
+        cluster::get(ep, Binding::Id);
+    if (ready) {
+        if (needs_binding_init)
+            client::binding_manager_init();
+        initialized_binding = true;
+    }
+    return ready;
 }
 
 esp_err_t create_endpoint(size_t slot, const bridge::EnrollmentId &id) {
@@ -447,6 +461,7 @@ esp_err_t remove_trv_endpoint(size_t slot, const bridge::EnrollmentId &id) {
     } else if (err != ESP_ERR_NVS_NOT_FOUND) {
         return err;
     }
+    reset_room_source(slot);
     invalidate_trv_position(slot);
     if (d.ep != chip::kInvalidEndpointId) {
         if (auto *ep = endpoint::get(d.ep)) {
@@ -523,8 +538,10 @@ void publish_trv_positions() {
         auto &server = physical_servers<PhysicalValve>[i].instance.Cluster();
         server.reconcile(feed);
         const bool bound = feed.binding && *feed.binding == d.identity;
-        if (bound)
+        if (bound) {
+            service_room_source(i, d.ep, d.identity, now);
             publish_firmware(d, feed.firmware);
+        }
         const auto level = bound ? feed.sample.current(d.identity, now, stale_ms) : std::nullopt;
         server.publish_level(level);
         server.publish_fault(level ? feed.health.general_valve_fault(now, stale_ms) : std::nullopt);

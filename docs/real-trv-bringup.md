@@ -50,6 +50,32 @@ degree Celsius. `absent` means a decoded packet omitted that object.
 describe that BLE transaction.
 [External temperature test](validation/2026-11-29-external-temperature.md)
 
+To try a Matter room sensor, find its node and temperature endpoint in the
+controller. Over USB, run `trv_room SLOT fabrics` to identify the local fabric
+index, then `trv_room SLOT peek NODE ENDPOINT FABRIC`. All arguments are decimal.
+Check `trv_room SLOT status` for the Matter read result and temperature in
+hundredths of a degree. The sensor needs a CASE View grant to the bridge node
+for Temperature Measurement on that endpoint. Use the parent bridge node ID
+on the sensor's fabric as the subject of the grant.
+
+In the Matter Server dashboard, open the sensor's endpoint 0, then **Access
+Control → ACL Entries → Add ACL entry**. Select **View**, pick the bridge
+under **Known nodes**, select the sensor's temperature endpoint and cluster
+0x0402, press **Add target**, then **Add** to save the entry. For a temporary
+trial, remove that individual entry when testing finishes if the bridge no
+longer needs to read the sensor.
+[Matter Server access control editor](https://github.com/matter-js/matterjs-server/blob/v1.5.0/packages/dashboard/src/components/dialogs/acl/node-acl-add-dialog.ts)
+
+For a temporary test on a valve-only radiator, `trv_room SLOT once NODE ENDPOINT FABRIC`
+reads the sensor again and forwards the reading. A bench trial can use
+`trv_room SLOT test 184` to supply 18.4°C. Start with no configured temperature
+binding and internal sensing active. Check a fresh BTHome reading and restore
+with `trv_room SLOT internal`. Both trials expire after three minutes.
+For continuous use, configure one unicast Binding entry on the physical
+radiator endpoint, specifying the sensor node, sensor endpoint and Temperature
+Measurement cluster (0x0402). Remove that binding to return to internal sensing.
+Verify the return on a fresh BLE connection before removing an enrollment.
+
 The `Physical health` line in `diag` shows the calibration register (1 for
 calibrated, 0 for uncalibrated), the vendor error mask and the battery charge
 status. A register value of −1 means missing or stale. The documented error

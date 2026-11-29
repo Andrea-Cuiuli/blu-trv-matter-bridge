@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "bridge/position_observation.hpp"
+#include "bridge/room_temperature.hpp"
 #include "bridge/trv_firmware.hpp"
 #include "bridge/trv_position_write.hpp"
 #include "bridge/trv_readback.hpp"
@@ -18,6 +19,26 @@
     } while (false)
 using namespace bridge;
 int main() {
+    CHECK(room_deci_c(1824) == 182 && room_deci_c(1825) == 183 && room_deci_c(-5) == -1);
+    CHECK(room_deci_c(-27315) == -2731 && room_deci_c(0) == 0 && !room_deci_c(-27316) && !room_deci_c(32768));
+    char rpc[144];
+    CHECK(format_room_rpc(rpc, sizeof(rpc), 12, std::nullopt) > 0 &&
+          std::string(rpc).find("t_C") == std::string::npos);
+    CHECK(format_room_rpc(rpc, sizeof(rpc), 12, 0) > 0 &&
+          std::string(rpc).find("\"t_C\":0.0") != std::string::npos);
+    CHECK(format_room_rpc(rpc, sizeof(rpc), 12, -5) > 0 &&
+          std::string(rpc).find("\"t_C\":-0.5") != std::string::npos);
+    CHECK(format_room_rpc(rpc, 8, 12, 0) < 0 && format_room_rpc(rpc, sizeof(rpc), 0, {}) < 0);
+    CHECK(format_room_rpc(rpc, sizeof(rpc), 12, -3000) < 0);
+    RoomReading room{0, 100, true};
+    CHECK(room.next(99) == 0 && !room.expired(99));
+    room.pending = false;
+    CHECK(!room.next(99) && room.expired(100));
+    room = {184, 200, true};
+    CHECK(room.next(199) == 184 && !room.next(200));
+    room = {};
+    CHECK(!room.next(0) && !room.expired(0));
+
     TrvHealth health{100, 1, std::nullopt};
     CHECK(!health.battery_low(100, 10).has_value());
     CHECK(!health.general_valve_fault(100, 10).has_value());

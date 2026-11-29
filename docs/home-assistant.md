@@ -6,7 +6,11 @@ software can drive it depends on the entity or protocol that software accepts.
 In valve-only mode, the HA thermostat can use its configured room-temperature
 entity to calculate an opening and send that percentage to the Matter valve.
 The room sensor can use a different integration from the radiator. Feeding a
-temperature into the TRV's own regulator is a separate capability.
+temperature into the TRV's own regulator requires delivering the reading to
+the radiator. The prototype can read a same-fabric Matter temperature sensor
+with a scoped View grant. To test permission, use the bridge's read-only
+USB probe before configuring a persistent binding.
+[Room sensor setup](real-trv-bringup.md) ·
 [External room-temperature compatibility](validation/2026-11-29-external-temperature.md)
 
 | Client interface | How it works with the physical TRV |
