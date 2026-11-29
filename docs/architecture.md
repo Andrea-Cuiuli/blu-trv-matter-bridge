@@ -30,33 +30,13 @@ architectures concurrently.
 
 ## Boundaries
 
-### Proposed management experience
+### Home Assistant management
 
-For HA OS, the proposed manager is a local web app opened from Home Assistant.
-Ingress can use the user's existing HA login. Normal heating control continues
-through the standard Matter climate, valve and sensor entities. The manager
-would show enrolled hardware by default and could be closed after setup.
-In valve-only installations the external room sensor can stay assigned to
-the HA thermostat. The radiator sensor assignment is for installations that
-want the reading delivered to the radiator itself.
-[Home Assistant app ingress](https://contributors.home-assistant.io/apps/guides/ingress/)
+The optional [Home Assistant manager](manager.md) is a local custom integration with an administrator-only sidebar panel. It discovers bridges and physical radiator endpoints through HA's existing Matter controller. It resolves their HA device names and areas, and uses their fabric-scoped node identities and stable radiator enrollment IDs for operations. Each independently powered bridge handles BLE enrollment through a timed S3 BOOT press. The guide waits for the selected mode on a fresh bonded connection before naming the radiator.
 
-| User action | Intended behavior | Current boundary |
-| --- | --- | --- |
-| Add a radiator | Guide the user into BLE pairing mode, confirm the intended radiator and room, and offer valve-only or radiator regulation. Report success after a bonded reconnect. | Direct enrollment and valve-only setup work over USB. A manager with local USB access could drive these commands. For an independently powered bridge, the proposed next step is a local pairing button and a bounded discovery window. Remote enrollment and mode selection still need a supported management path. |
-| Choose a room sensor | Show compatible sensors by HA name and room. A single selection asks the controller to grant the bridge View on the temperature endpoint, verify the read and set the radiator's standard Binding. Show the last reading confirmed by the radiator. | This requires an authorized controller operation. Persistent binding, removal and recovery need integration tests. Reassignment must preserve other grants and bindings, including another radiator using the same sensor. HA-only sensor entities can already supply the room reading for software controlling valve percentage. |
-| Check or control heating | Show the bridge and its enrolled radiators, last contact, confirmed opening, temperature, battery, active room source and current firmware. Open the corresponding HA controls. | HA already exposes the physical valve, thermostat and battery. Some bridge diagnostics are available through USB. |
-| Update firmware | Show the installed version and update target before installation, then report progress and the verified running version. | S3 gateway OTA needs import, installation and rollback validation. H2 servicing uses USB. TRV vendor image acquisition, installation, progress and recovery remain separate release gates. |
+The manager assigns room sensors using standard Binding and endpoint-scoped CASE View permission. It preserves unrelated entries, verifies list writes and records ownership before creating a permission. Before releasing a grant it reads the bridge's complete endpoint and binding lists. Missing responses defer cleanup. HA retries cleanup every ten minutes and on subsequent assignments. The panel shows the configured source separately from the temperature confirmed by the radiator. [Matter Server controller operations](https://github.com/matter-js/matterjs-server/blob/v1.5.5/docs/websockets_api.md)
 
-The first manager milestone is sensor assignment on an existing bridge. Test it
-with two radiators sharing a sensor, an unavailable sensor and a failed binding
-write after a successful grant. The operator should complete assignment and
-removal by name on a phone. The app must discover node, endpoint and cluster
-identifiers itself. Node labels and product names are presentation fields.
-Use the controller's fabric-scoped node identity to address writes. The
-existing Matter Server dashboard already implements controller-side binding
-and permission changes. A temperature-only client needs View access.
-[Matter Server binding operations](https://github.com/matter-js/matterjs-server/blob/v1.5.0/packages/dashboard/src/components/dialogs/binding/binding-actions.ts)
+The S3 update path uses the Matter Server image store and the bridge's root OTA Requestor. The radiator update path checks vendor release notes and opens the manufacturer's BLE updater. [Update and field validation boundaries](updates.md)
 
 ### Firmware layers
 

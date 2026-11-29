@@ -20,6 +20,7 @@ struct Enrollment {
     static constexpr size_t encoded_size = 8 + capacity * 24;
     std::array<TrvBinding, capacity> slots{};
     bool valid() const;
+    std::optional<size_t> pairing_slot(uint8_t type, const std::array<uint8_t, 6> &address) const;
     bool reserve(size_t slot, const TrvBinding &binding);
     bool begin_repair(size_t slot, uint8_t type, const std::array<uint8_t, 6> &selected);
     bool begin_removal(size_t slot, const std::optional<std::array<uint8_t, 6>> &expected_peer);
@@ -27,6 +28,14 @@ struct Enrollment {
     std::array<uint8_t, encoded_size> encode() const;
     static std::optional<Enrollment> decode(const uint8_t *data, size_t size);
 };
+
+constexpr std::optional<bool> button_regulation(int64_t milliseconds) {
+    if (milliseconds >= 1000 && milliseconds < 3000)
+        return false;
+    if (milliseconds >= 4500 && milliseconds <= 8000)
+        return true;
+    return std::nullopt;
+}
 
 // The Shelly flag is configuration, not a side effect of a position command.
 // Preserve every other bit, including unknown future functions.

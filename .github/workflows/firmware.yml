@@ -24,6 +24,8 @@ jobs:
         run: ./tools/dev.sh idf.py -C firmware set-target esp32s3 build
       - name: Verify resolved Thread, BLE, Wi-Fi, and OTA configuration
         run: ./tools/dev.sh python3 tools/check_firmware_config.py
+      - name: Package the S3 application as a versioned Matter OTA image
+        run: ./tools/dev.sh python3 tools/build_ota.py
       - name: Matched H2 RCP compilation
         run: ./tools/dev.sh bash tools/build_rcp.sh
       - name: Dependency lock is reproducible

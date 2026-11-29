@@ -16,6 +16,17 @@ int main() {
     auto empty = table.encode();
     CHECK(Enrollment::decode(empty.data(), empty.size()));
     TrvBinding a{EnrollmentState::pending, 0, {1, 2, 3, 4, 5, 6}, {1}};
+    CHECK(button_regulation(2000) == false && button_regulation(6000) == true);
+    CHECK(!button_regulation(999) && !button_regulation(3000) && !button_regulation(4499) &&
+          !button_regulation(8001));
+    Enrollment retry;
+    CHECK(retry.pairing_slot(0, a.address) == 0);
+    CHECK(retry.reserve(2, a));
+    CHECK(retry.pairing_slot(0, a.address) == 2);
+    retry.slots[2].state = EnrollmentState::verified;
+    CHECK(!retry.pairing_slot(0, a.address));
+    retry.slots[2].state = EnrollmentState::removing;
+    CHECK(!retry.pairing_slot(0, a.address));
     CHECK(table.reserve(0, a));
     CHECK(!table.reserve(1, a)); // one physical valve cannot occupy two slots
     auto b = a;

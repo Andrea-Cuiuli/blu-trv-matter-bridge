@@ -11,6 +11,19 @@ bool same_peer(const TrvBinding &a, const TrvBinding &b) {
     return a.address_type == b.address_type && a.address == b.address;
 }
 } // namespace
+std::optional<size_t> Enrollment::pairing_slot(uint8_t type, const std::array<uint8_t, 6> &address) const {
+    std::optional<size_t> empty;
+    for (size_t i = 0; i < capacity; ++i) {
+        const auto &peer = slots[i];
+        if (peer.state == EnrollmentState::empty) {
+            if (!empty)
+                empty = i;
+        } else if (peer.address_type == type && peer.address == address) {
+            return peer.state == EnrollmentState::pending ? std::optional<size_t>(i) : std::nullopt;
+        }
+    }
+    return empty;
+}
 bool Enrollment::valid() const {
     for (size_t i = 0; i < capacity; ++i) {
         const auto &b = slots[i];

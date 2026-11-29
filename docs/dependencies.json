@@ -738,7 +738,7 @@
   ],
   "application": {
     "path": "firmware/build/shelly_blu_bridge.bin",
-    "sha256": "670cf5c4cc4932f601691c6cc4c2f3f435023f3e9ac4d55efb95a3ea5ef0b0a3"
+    "sha256": "12a0db417918818d77bf98635c6ac22605bc98198acadcd3092da4cbe49c1bcd"
   },
   "build_components": [
     "app_update",
@@ -948,7 +948,7 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/bridge_core/libbridge_core.a",
-      "sha256": "6e0cf3e4d32ff0d7112fc9e8e28618e84bb85db8e69ae56f8babd23f927984ff",
+      "sha256": "4f74dde08cc20b981860b549e32ab90e2b9e59e4010eddbaf09966f8bbc1d76a",
       "notice_review": "required"
     },
     {
@@ -960,7 +960,7 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/chip/lib/libCHIP.a",
-      "sha256": "0a749df4703727960b84f88b3a14ccf8d918403118ee002637272069b8be45dc",
+      "sha256": "57dd1c653e20e6a4493d6273053bddee247d4afb21c177917a747f81de4a4613",
       "notice_review": "required"
     },
     {
@@ -996,13 +996,13 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_app_format/libesp_app_format.a",
-      "sha256": "e5c6ccba8b91f17b89d0aad7d9544e14ba76610dfd3565792299ac1144d22c15",
+      "sha256": "f73e623e029c4d72d3c58f6bcc58790498d2ef7b8492449c5082fd0430000c90",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_bootloader_format/libesp_bootloader_format.a",
-      "sha256": "2db3e15a8fb4d1f44dd5dcac00e14c1cc8a1b1500855e1a05fbd0d5fa71d3a99",
+      "sha256": "441a1f860044e16fb736d29a8885298081a06cf3efabc7f981809f6d3c343371",
       "notice_review": "required"
     },
     {
@@ -1350,7 +1350,7 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/main/libmain.a",
-      "sha256": "08fe63b285ff2527eb9aed3888377d4b3f7014d0e5ce406df002c0d76b3d130c",
+      "sha256": "1ce7d734e3b587ef1ed9a820108daabe4752184a948020ada09069b3f198e5fe",
       "notice_review": "required"
     },
     {
@@ -1392,7 +1392,7 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/openthread/libopenthread.a",
-      "sha256": "7ccd6f63ac4c46a681107f7e16527845b8c64549f8c32847589ef8d7bf681f25",
+      "sha256": "758d334869cd311b1778ace3f9ce76fcc8cc7628d8ae919e4f25695a26a265bf",
       "notice_review": "required"
     },
     {

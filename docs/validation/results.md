@@ -155,6 +155,14 @@ and locally generated `build/dependency-review-final/`. Normal CI regenerates it
 review directory and retains the notice evidence artifact. The registry lock is included
 as source configuration; SDK revisions are fixed by the container digest.
 
+## Home Assistant manager and S3 0.2.0
+
+The local S3 build passed the resolved Thread, BLE and OTA checks. Four C++ host suites passed, including short and long button presses, ignored press durations, pending slot reuse and rejection of an already enrolled peer. The versioned OTA image contains the S3 application with Matter software version 2.
+
+The HA Core 2026.11.3 runtime harness exercised panel registration, administrator access, a reconstructed bridge and sensor inventory, stale enrollment rejection, native valve and climate service dispatch, and OTA import/selection checks. Chromium at 390 × 844 exercised the enrollment guide, name and room assignment, heating controls, binding and removal, and cancellation and confirmation of a gateway update. Both harnesses used fixture devices.
+
+The binding tests exercised two radiators sharing one sensor, reassignment, controller restart, a rejected binding write, an offline sensor and deferred grant cleanup. The live public vendor changelog identified 1.5.0 for the BLU TRV. The installed TRV, the running S3 and HA OS installation were outside these tests. [Installation and field checks](../manager.md)
+
 ## Pending evidence and release gates
 
 The [current board report](2026-11-24-board-bringup.md) establishes Thread attachment

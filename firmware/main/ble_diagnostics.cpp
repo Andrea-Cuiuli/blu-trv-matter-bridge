@@ -121,28 +121,7 @@ int scan_event(ble_gap_event *event, void *) {
     return 0;
 }
 
-int scan_command_impl(int argc, char **argv, bool identify_trvs) {
-    if (argc != 2) {
-        std::printf("Usage: %s SECONDS(1..30)|status\n", identify_trvs ? "trv_discover" : "ble_scan");
-        return 1;
-    }
-    if (std::strcmp(argv[1], "status") == 0) {
-        if (identify_trvs) {
-            discovery_status();
-            return 0;
-        }
-        std::printf("BLE synced=%u scan_running=%u reports=%u completion_reason=%d",
-                    unsigned(ble_hs_synced()), unsigned(running.load()), reports.load(),
-                    completion_reason.load());
-        if (minimum_rssi.load() != 127)
-            std::printf(" rssi_min=%d rssi_max=%d", minimum_rssi.load(), maximum_rssi.load());
-        std::printf("\n");
-        return 0;
-    }
-    char *end;
-    const long seconds = std::strtol(argv[1], &end, 10);
-    if (!argv[1][0] || *end || seconds < 1 || seconds > 30)
-        return 1;
+int start_scan(long seconds, bool identify_trvs, unsigned *session = nullptr) {
     if (!ble_hs_synced()) {
         std::printf("BLE host is not synchronized\n");
         return 1;
@@ -166,6 +145,8 @@ int scan_command_impl(int argc, char **argv, bool identify_trvs) {
         portENTER_CRITICAL(&candidate_lock);
         candidates = {};
         ++scan_session;
+        if (session)
+            *session = scan_session;
         dropped_candidates = 0;
         portEXIT_CRITICAL(&candidate_lock);
         malformed_reports.store(0);
@@ -198,10 +179,59 @@ int scan_command_impl(int argc, char **argv, bool identify_trvs) {
         std::printf("Passive BLE scan started for %ld seconds; use ble_scan status for counts\n", seconds);
     return 0;
 }
+int scan_command_impl(int argc, char **argv, bool identify_trvs) {
+    if (argc != 2) {
+        std::printf("Usage: %s SECONDS(1..30)|status\n", identify_trvs ? "trv_discover" : "ble_scan");
+        return 1;
+    }
+    if (std::strcmp(argv[1], "status") == 0) {
+        if (identify_trvs) {
+            discovery_status();
+            return 0;
+        }
+        std::printf("BLE synced=%u scan_running=%u reports=%u completion_reason=%d",
+                    unsigned(ble_hs_synced()), unsigned(running.load()), reports.load(),
+                    completion_reason.load());
+        if (minimum_rssi.load() != 127)
+            std::printf(" rssi_min=%d rssi_max=%d", minimum_rssi.load(), maximum_rssi.load());
+        std::printf("\n");
+        return 0;
+    }
+    char *end;
+    const long seconds = std::strtol(argv[1], &end, 10);
+    if (!argv[1][0] || *end || seconds < 1 || seconds > 30)
+        return 1;
+    return start_scan(seconds, identify_trvs);
+}
 int scan_command(int argc, char **argv) { return scan_command_impl(argc, argv, false); }
 int discover_command(int argc, char **argv) { return scan_command_impl(argc, argv, true); }
 } // namespace
 
+bool start_pairing_scan(unsigned &session) {
+    unsigned started = 0;
+    if (start_scan(12, true, &started) != 0)
+        return false;
+    session = started;
+    return true;
+}
+bool pairing_scan_peer(unsigned session, ble_addr_t &peer) {
+    if (running.load() || !discovering.load() || completion_reason.load() != 0)
+        return false;
+    unsigned matches = 0;
+    portENTER_CRITICAL(&candidate_lock);
+    if (session == scan_session && !dropped_candidates) {
+        for (const auto &entry : candidates) {
+            if (!entry.used || !entry.flags || !(*entry.flags & 0x10))
+                continue;
+            ++matches;
+            if (*entry.flags & 2)
+                ++matches;
+            peer = entry.address;
+        }
+    }
+    portEXIT_CRITICAL(&candidate_lock);
+    return matches == 1;
+}
 bool ble_diagnostic_scan_active() { return running.load(); }
 bool find_discovered_trv(const uint8_t address[6], ble_addr_t &peer, bool pairing_required) {
     auto now = uint64_t(esp_timer_get_time() / 1000);

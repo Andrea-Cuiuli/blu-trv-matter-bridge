@@ -1,0 +1,1 @@
+{"config":{"step":{"user":{"title":"Add BLU TRV Bridge Manager","description":"Open your commissioned bridges and radiators from the Home Assistant sidebar."}},"abort":{"already_configured":"The manager is already configured."}}}

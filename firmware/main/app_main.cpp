@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "ble_diagnostics.h"
 #include "bridge/bridge.hpp"
+#include "bridge/enrollment.hpp"
 #include "matter_trv_position.h"
+#include "trv_gatt_probe.h"
 #include "trv_valve_cluster.h"
 #include <app/clusters/valve-configuration-and-control-server/CodegenIntegration.h>
 #include <app/server/CommissioningWindowManager.h>
@@ -11,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <data_model_provider/esp_matter_data_model_provider.h>
+#include <driver/gpio.h>
 #include <esp_console.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -455,6 +458,47 @@ static int commissioning_command(int argc, char **argv) {
                ? 0
                : 1;
 }
+// Read the S3 BOOT button only after startup and after observing a release.
+static void poll_enrollment_button() {
+    static bool armed = false, regulated = false;
+    static int64_t pressed = 0, deadline = 0;
+    static unsigned session = 0;
+    const int64_t now = esp_timer_get_time() / 1000;
+    const bool down = gpio_get_level(GPIO_NUM_0) == 0;
+    if (!armed) {
+        if (!down)
+            armed = true;
+        return;
+    }
+    if (session) {
+        if (now > deadline || !ble_diagnostic_scan_active()) {
+            ble_addr_t peer{};
+            if (now <= deadline && pairing_scan_peer(session, peer))
+                enroll_pairing_peer(peer, regulated);
+            session = 0;
+            deadline = 0;
+            armed = false;
+        }
+        return;
+    }
+    if (deadline) {
+        if (now >= deadline)
+            deadline = 0;
+        else if (start_pairing_scan(session))
+            deadline = now + 15000;
+        return;
+    }
+    if (down && !pressed)
+        pressed = now;
+    if (!down && pressed) {
+        auto held = now - pressed;
+        pressed = 0;
+        if (auto selection = bridge::button_regulation(held)) {
+            regulated = *selection;
+            deadline = now + 10000;
+        }
+    }
+}
 extern "C" void app_main() {
     ESP_ERROR_CHECK(nvs_flash_init()); // fail visibly; never erase credentials automatically
     load_identity();
@@ -517,9 +561,12 @@ extern "C" void app_main() {
         "commissioning status|open: inspect pairing or open a 15-minute local pairing window";
     commissioning.func = commissioning_command;
     ESP_ERROR_CHECK(esp_console_cmd_register(&commissioning));
+    ESP_ERROR_CHECK(gpio_set_direction(GPIO_NUM_0, GPIO_MODE_INPUT));
+    ESP_ERROR_CHECK(gpio_set_pull_mode(GPIO_NUM_0, GPIO_PULLUP_ONLY));
     register_ble_diagnostics();
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
     for (;;) {
+        poll_enrollment_button();
         if (chip::DeviceLayer::PlatformMgr().ScheduleWork(publish, 0) != CHIP_NO_ERROR)
             publish_rejections.fetch_add(1);
         vTaskDelay(pdMS_TO_TICKS(250));

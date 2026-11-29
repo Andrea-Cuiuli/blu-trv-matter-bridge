@@ -19,13 +19,10 @@ PhysicalThermostat::PhysicalThermostat(uint16_t ep, size_t slot, const bridge::E
 CHIP_ERROR PhysicalThermostat::Attributes(const ConcreteClusterPath &,
                                           ReadOnlyBufferBuilder<DataModel::AttributeEntry> &builder) {
     static constexpr DataModel::AttributeEntry attributes[] = {
-        Attr::LocalTemperature::kMetadataEntry,
-        Attr::ControlSequenceOfOperation::kMetadataEntry,
-        Attr::SystemMode::kMetadataEntry,
-        Attr::OccupiedHeatingSetpoint::kMetadataEntry,
-        Attr::AbsMinHeatSetpointLimit::kMetadataEntry,
-        Attr::AbsMaxHeatSetpointLimit::kMetadataEntry,
-        Attr::MinHeatSetpointLimit::kMetadataEntry,
+        Attr::LocalTemperature::kMetadataEntry,           Attr::RemoteSensing::kMetadataEntry,
+        Attr::ControlSequenceOfOperation::kMetadataEntry, Attr::SystemMode::kMetadataEntry,
+        Attr::OccupiedHeatingSetpoint::kMetadataEntry,    Attr::AbsMinHeatSetpointLimit::kMetadataEntry,
+        Attr::AbsMaxHeatSetpointLimit::kMetadataEntry,    Attr::MinHeatSetpointLimit::kMetadataEntry,
         Attr::MaxHeatSetpointLimit::kMetadataEntry};
     return AttributeListBuilder(builder).Append(Span(attributes), {});
 }
@@ -43,6 +40,10 @@ DataModel::ActionReturnStatus PhysicalThermostat::ReadAttribute(const DataModel:
         return out.Encode(Therm::kRevision);
     case Attr::FeatureMap::Id:
         return out.Encode(uint32_t(Therm::Feature::kHeating));
+    case Attr::RemoteSensing::Id:
+        if (!external_)
+            return Status::InvalidInState;
+        return out.Encode(uint8_t(*external_));
     case Attr::LocalTemperature::Id:
         return temperature_ ? out.Encode(*temperature_) : out.EncodeNull();
     case Attr::ControlSequenceOfOperation::Id:
@@ -77,6 +78,11 @@ PhysicalThermostat::Status PhysicalThermostat::request(int target) {
 }
 DataModel::ActionReturnStatus PhysicalThermostat::WriteAttribute(const DataModel::WriteAttributeRequest &r,
                                                                  AttributeValueDecoder &in) {
+    if (r.path.mAttributeId == Attr::RemoteSensing::Id) {
+        uint8_t value;
+        ReturnErrorOnFailure(in.Decode(value));
+        return external_ && value == uint8_t(*external_) ? Status::Success : Status::ConstraintError;
+    }
     if (r.path.mAttributeId == Attr::OccupiedHeatingSetpoint::Id) {
         int16_t value;
         ReturnErrorOnFailure(in.Decode(value));
@@ -100,7 +106,11 @@ PhysicalThermostat::InvokeCommand(const DataModel::InvokeRequest &r, TLV::TLVRea
     return request(std::clamp(climate_->target + args.amount * 10, climate_->minimum, climate_->maximum));
 }
 void PhysicalThermostat::publish(std::optional<bridge::TrvClimate> climate,
-                                 std::optional<int16_t> temperature) {
+                                 std::optional<int16_t> temperature, std::optional<bool> external) {
+    if (external_ != external) {
+        external_ = external;
+        NotifyAttributeChanged(Attr::RemoteSensing::Id);
+    }
     if (temperature != temperature_) {
         temperature_ = temperature;
         NotifyAttributeChanged(Attr::LocalTemperature::Id);

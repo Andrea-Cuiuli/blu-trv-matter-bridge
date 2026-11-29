@@ -22,3 +22,5 @@ esp_err_t remove_trv_endpoint(size_t slot, const bridge::EnrollmentId &id);
 void finish_matter_position(size_t slot, const bridge::EnrollmentId &id, int result);
 void observe_trv_climate(size_t slot, const bridge::EnrollmentId &id,
                          std::optional<bridge::TrvClimate> state);
+
+void enroll_trv_position(size_t slot, const bridge::EnrollmentId &id);

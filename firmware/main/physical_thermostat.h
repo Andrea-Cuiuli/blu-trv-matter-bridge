@@ -20,7 +20,8 @@ class PhysicalThermostat final : public chip::app::DefaultServerCluster {
                       chip::app::AttributeValueDecoder &) override;
     std::optional<DM> InvokeCommand(const chip::app::DataModel::InvokeRequest &, chip::TLV::TLVReader &,
                                     chip::app::CommandHandler *) override;
-    void publish(std::optional<bridge::TrvClimate> climate, std::optional<int16_t> temperature);
+    void publish(std::optional<bridge::TrvClimate> climate, std::optional<int16_t> temperature,
+                 std::optional<bool> external);
 
   private:
     Status request(int target);
@@ -28,4 +29,5 @@ class PhysicalThermostat final : public chip::app::DefaultServerCluster {
     bridge::EnrollmentId id_;
     std::optional<bridge::TrvClimate> climate_;
     std::optional<int16_t> temperature_;
+    std::optional<bool> external_;
 };

@@ -7,12 +7,7 @@ S3 application slots and OTA metadata support IDF boot rollback. H2 RCP firmware
 pinned and USB-updatable; it is not embedded in the S3 OTA image. Never erase NVS or
 `bridge_store` during an application update.
 
-The target workflow is to import a locally built release image into Matter Server and
-install it through Home Assistant. The [custom OTA import documentation](https://github.com/matter-js/matterjs-server/blob/main/README.md#importing-custom-ota-firmware-files)
-is a reference for investigation; its current main branch is **not evidence that Matter
-Server 9.3.0 supports the same UI/API**. Record whether the installation uses Python or
-JavaScript Matter Server, exact 9.3.0 build, HA version and import mechanism. If that
-baseline cannot perform the workflow, record a failed gate instead of silently upgrading.
+The [HA manager](manager.md#update-firmware) implements local image import, version selection, installation requests and running-version verification using the API shipped with JavaScript Matter Server 9.3.0. Controller fixtures cover these calls. A physical installation and an induced rollback remain validation gates. [Matter Server 9.3.0](https://github.com/home-assistant/app-matter-server/releases/tag/9.3.0) · [Controller protocol](https://github.com/matter-js/matterjs-server/blob/v1.5.5/docs/websockets_api.md)
 
 Use the pinned SDK OTA image tool to wrap the S3 application binary with its correct
 vendor/product identifiers, monotonically increasing software version and version

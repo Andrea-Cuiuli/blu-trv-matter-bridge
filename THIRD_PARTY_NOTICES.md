@@ -56,3 +56,7 @@ dependency inventory and checksums.
 Better Thermostat, Home Assistant, Matter Server and vendor update images are
 interoperability/research targets. Their software/images are not copied into this
 repository or relicensed by this project.
+
+## Home Assistant manager
+
+The optional integration uses Home Assistant Core 2026.11.3 and its installed Matter Python client 1.5.5 as host APIs. Both are Apache-2.0 and the integration uses their unmodified host installations. Home Assistant supplies the Python Matter TLV decoder and HTTP, registry, storage and websocket dependencies. These packages are installed by the host and are absent from the S3 image and integration source distribution. The panel uses browser APIs without a bundled frontend library. [Home Assistant source and license](https://github.com/home-assistant/core/tree/2026.11.3) · [Matter server and client source](https://github.com/matter-js/matterjs-server/tree/v1.5.5)

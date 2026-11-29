@@ -367,6 +367,11 @@ void initialize_position_bindings() {
         if (table.slots[i].state == bridge::EnrollmentState::verified)
             feeds[i].binding = table.slots[i].identity;
 }
+void enroll_trv_position(size_t slot, const bridge::EnrollmentId &id) {
+    portENTER_CRITICAL(&feed_lock);
+    feeds[slot].binding = id; // Next poll must independently confirm reachability.
+    portEXIT_CRITICAL(&feed_lock);
+}
 void observe_trv_position(size_t slot, const bridge::EnrollmentId &id, uint8_t percent, uint64_t now_ms) {
     if (slot >= capacity || percent > 100)
         return;
@@ -550,7 +555,17 @@ void publish_trv_positions() {
         publish_sensors(d, power,
                         level && feed.sensors.fresh(now, stale_ms) ? &*feed.sensors.sample : nullptr);
         const auto climate = level && now - feed.climate_ms < stale_ms ? feed.climate : std::nullopt;
-        physical_servers<PhysicalThermostat>[i].instance.Cluster().publish(climate, d.temperature);
+        const auto external =
+            level && feed.sensors.fresh(now, stale_ms) ? feed.sensors.sample->external_deci_c : std::nullopt;
+        std::optional<int16_t> regulator_temperature = d.temperature;
+        if (external) {
+            const int centi = *external * 10;
+            regulator_temperature =
+                centi >= -27315 && centi <= INT16_MAX ? std::optional<int16_t>(centi) : std::nullopt;
+        }
+        physical_servers<PhysicalThermostat>[i].instance.Cluster().publish(
+            climate, regulator_temperature,
+            d.temperature ? std::optional<bool>(external.has_value()) : std::nullopt);
         if (level)
             d.last_publish = feed.sample.observed_ms;
         if (level.has_value() != d.reachable) {

@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: Apache-2.0
+const vendorUpdate = "https://shelly-api-docs.shelly.cloud/docs-ble/common/#support-over-the-air-firmware-update-ota";
+const pretty = (value, unit = "") => value == null ? "Unknown" : value + unit;
+const element = (tag, text, css) => {
+  const el = document.createElement(tag);
+  if (text != null) el.textContent = text;
+  if (css) el.className = css;
+  return el;
+};
+const card = title => {
+  const el = element("section");
+  el.append(element("h2", title));
+  return el;
+};
+const button = (label, handler) => {
+  const el = element("button", label);
+  el.onclick = handler;
+  return el;
+};
+const link = (label, href) => {
+  const el = element("a", label);
+  el.href = href;
+  return el;
+};
+const field = (parent, label, input) => {
+  const wrap = element("label", label);
+  input.setAttribute("aria-label", label);
+  wrap.append(input);
+  parent.append(wrap);
+  return input;
+};
+const select = (entries, current) => {
+  const el = element("select");
+  for (const [key, name] of entries) el.add(new Option(name, key));
+  if (current != null) el.value = current;
+  return el;
+};
+const style = `
+:host{display:block;height:100%;overflow:auto;background:var(--primary-background-color);color:var(--primary-text-color);font:normal 1rem/1.5 Inter,system-ui,sans-serif}
+header,main{max-width:68rem;margin:auto;padding:1rem clamp(.9rem,4vw,2rem)}
+header{display:flex;align-items:center;gap:1rem}h1{font-size:1.5rem;margin:0}h2{font-size:1.15rem;margin:0 0 .65rem}
+section{background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:12px;margin:0 0 1rem;padding:1rem}section section{margin:.85rem 0 0}
+button,select,input{font:inherit;color:inherit;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:6px;padding:.45rem .65rem;max-width:100%;box-sizing:border-box}
+button,a{cursor:pointer;color:var(--primary-color);font-weight:550}button{margin:.25rem .6rem .25rem 0}button:disabled{opacity:.5}
+label{display:inline-flex;vertical-align:bottom;flex-direction:column;gap:.2rem;margin:.4rem .6rem .4rem 0;max-width:100%;font-size:.9rem}input[type=number]{width:6rem}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.3rem,1fr));gap:.6rem;margin:.6rem 0}dt{font-size:.82rem;color:var(--secondary-text-color)}dd{margin:0;font-variant-numeric:tabular-nums}
+p{margin:.5rem 0}details{border-top:1px solid var(--divider-color);padding:.65rem 0;margin-top:.5rem}summary{cursor:pointer;font-weight:600}
+[role=status]:not(:empty){padding:.65rem 1rem;border-left:3px solid var(--primary-color);margin-bottom:1rem}a{display:inline-block;margin:.3rem .8rem .3rem 0}main:has([aria-busy=true]) button{cursor:progress}
+`;
+
+class BridgePanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({mode:"open"});
+    this.pending = false;
+    this.updates = new Map();
+    this.releases = new Map();
+    this.bindings = new Map();
+    this.expanded = new Set();
+  }
+  set hass(value) {
+    this.ha = value;
+    if (this.isConnected && !this.started) this.start();
+  }
+  connectedCallback() { if (this.ha && !this.started) this.start(); }
+  disconnectedCallback() { clearInterval(this.timer); this.started = false; }
+  start() {
+    this.started = true;
+    this.shadowRoot.innerHTML = "<style></style><header></header><main><div role='status' aria-live='polite'></div><article></article></main>";
+    this.shadowRoot.querySelector("style").textContent = style;
+    this.shadowRoot.querySelector("header").append(button("☰", () =>
+      this.dispatchEvent(new CustomEvent("hass-toggle-menu", {bubbles:true, composed:true}))), element("h1","BLU TRV Bridge"));
+    this.body = this.shadowRoot.querySelector("article");
+    this.notice = this.shadowRoot.querySelector("[role=status]");
+    this.refresh();
+    this.timer = setInterval(() => this.refresh(), 5000);
+  }
+  call(action, key = "", data = {}) {
+    return this.ha.callWS({type:"blu_trv_bridge/manage", action, key, data});
+  }
+  async refresh(force = false) {
+    if (this.reading || (this.pending && !force)) return;
+    this.reading = true;
+    try {
+      const data = await this.call("snapshot");
+      this.data = data;
+      const guide = this.enrolling;
+      if (guide && !guide.interviewed && Date.now() - guide.started > 35000) {
+        guide.interviewed = true;
+        await this.call("interview", guide.bridge);
+      }
+      // Update readings without replacing a file picker or a form the user is editing.
+      const signature = JSON.stringify([data.bridges.map(b => [b.key,b.name,b.radiators.map(r => [r.key,r.device,r.name,r.area])]),
+        data.sensors.map(s => [s.key,s.name,s.area]),data.areas]);
+      if (force || this.signature !== signature || (this.enrolling && !this.editing())) {
+        this.signature = signature;
+        this.render();
+      } else this.readings();
+    } catch (e) { this.notice.textContent = e.message || String(e); }
+    finally { this.reading = false; }
+  }
+  editing() { return ["INPUT","SELECT"].includes(this.shadowRoot.activeElement?.tagName); }
+  async run(job, success) {
+    if (this.pending) return;
+    this.pending = true;
+    this.notice.textContent = "Working…";
+    try {
+      await job();
+      this.notice.textContent = typeof success === "function" ? success() : success;
+      await this.refresh(true);
+    } catch (e) { this.notice.textContent = e.message || String(e); }
+    finally { this.pending = false; }
+  }
+  details(parent, title, key, open) {
+    const el = element("details");
+    el.append(element("summary",title));
+    el.open = this.expanded.has(key);
+    el.ontoggle = () => {
+      if (!el.isConnected) return;
+      if (el.open) {
+        this.expanded.add(key);
+        if (open) open(el);
+      } else this.expanded.delete(key);
+    };
+    parent.append(el);
+    return el;
+  }
+  render() {
+    this.body.replaceChildren();
+    this.live = new Map();
+    if (!this.data.bridges.length) this.body.append(element("p","Commission the BLU TRV Matter Bridge with Home Assistant, then re-interview it from the Matter integration."));
+    for (const b of this.data.bridges) {
+      const box = card(b.name);
+      this.body.append(box);
+      this.live.set(b.key, element("p"));
+      box.append(this.live.get(b.key), button("Add a radiator", () => {
+        this.enrolling = {bridge:b.key, baseline:new Set(b.radiators.map(r => r.key)), mode:"0", started:Date.now()};
+        this.render();
+      }));
+      if (b.device) box.append(link("HA bridge device", "/config/devices/device/" + b.device));
+      if (this.enrolling?.bridge === b.key) this.enroll(box,b);
+      this.gatewayUpdate(box,b);
+      for (const r of b.radiators) this.radiator(box,r);
+    }
+    this.readings();
+  }
+  readings() {
+    for (const b of this.data.bridges) {
+      const states = ["Unknown","Idle","Checking","Query delayed","Downloading","Applying","Application delayed","Rolling back","Waiting for user consent"];
+      const status = this.live.get(b.key);
+      if (status) status.textContent = [b.available ? "Online" : "Offline", "S3 firmware " + pretty(b.firmware),
+        "Update state " + (states[b.ota_state] || "Unknown"), b.progress == null ? "" : b.progress+"%",
+        b.requested ? (b.available && b.version === b.requested.version && b.firmware === b.requested.name ? "Running version confirmed: " :
+          "Last install requested: ")+b.requested.name : ""].filter(Boolean).join(" · ");
+      for (const r of b.radiators) {
+        const dl = this.live.get(r.key);
+        if (!dl) continue;
+        dl.replaceChildren();
+        const readings = [["Availability", r.available ? "Reachable" : "Unavailable"],["Valve opening",pretty(r.position,"%")],
+          ["Radiator temperature",pretty(r.temperature," °C")],["Target",pretty(r.setpoint," °C")],["Battery",pretty(r.battery,"%")],
+          ["Regulation",({0:"Valve only",4:"Radiator"})[r.mode] || "Unknown"],
+          ["Regulator sensor",r.remote == null ? "Unknown" : (r.remote & 1 ? "External" : "Internal")],
+          ["Regulator reading",pretty(r.regulator," °C")],["Valve fault",r.fault == null ? "Unknown" : r.fault ? "Problem" : "Clear"],
+          ["Radiator firmware",pretty(r.firmware)],["Last HA report",r.last_report ? new Date(r.last_report).toLocaleTimeString() : "Unknown"]];
+        for (const [name,value] of readings) {
+          const item = element("div");
+          item.append(element("dt",name), element("dd",value)); dl.append(item);
+        }
+      }
+    }
+  }
+  enroll(box,b) {
+    const state = this.enrolling;
+    const wizard = card("Enroll a radiator");
+    box.append(wizard);
+    const mode = field(wizard,"Control mode",select([["0","Valve only"],["4","Radiator regulation"]],state.mode));
+    mode.onchange = () => { state.mode = mode.value; this.render(); };
+    wizard.append(element("p","Short-press the radiator button beside its battery cover. When bLE appears, hold the running bridge’s S3 BOOT button for " +
+      (state.mode === "0" ? "2 seconds" : "6 seconds") + ", then release it. Put only this radiator into pairing mode."));
+    const candidates = b.radiators.filter(r => !state.baseline.has(r.key) && r.available && r.mode === Number(state.mode));
+    if (!candidates.length) wizard.append(element("p",Date.now()-state.started > 90000 ?
+      "No confirmed new radiator yet. Check for a free slot, repeat the two button presses, then re-interview the HA bridge if needed." :
+      "Waiting for a new radiator to reconnect and report the selected mode…"));
+    else {
+      const candidate = field(wizard,"Confirmed radiator",select(candidates.map(r => [r.key,r.name])));
+      wizard.append(button("Name and assign room", () => {
+        this.enrolling = null;
+        this.expanded.add(candidate.value+"/name");
+        this.render();
+      }));
+    }
+    wizard.append(button("Refresh bridge devices", () => this.run(() => this.call("interview",b.key),"Bridge interview finished.")));
+    wizard.append(button("Close guide", () => { this.enrolling = null; this.render(); }));
+  }
+  radiator(box,r) {
+    const area = this.data.areas[r.area];
+    const panel = card(r.name + (area ? " · "+area : ""));
+    box.append(panel);
+    const dl = element("dl");
+    this.live.set(r.key,dl); panel.append(dl);
+    if (r.device) panel.append(link("HA radiator device", "/config/devices/device/" + r.device));
+    const heating = this.details(panel,"Heating controls",r.key+"/control");
+    for (const [action,label,initial] of [["position","Opening (%)",r.position],["setpoint","Setpoint (°C)",r.setpoint]]) {
+      const input = field(heating,label,element("input")); input.type = "number";
+      input.step = action === "position" ? "1" : "0.1";
+      if (action === "position") {input.min=0; input.max=100;}
+      input.value = initial ?? "";
+      heating.append(button(action === "position" ? "Set opening" : "Set temperature", () => {
+        if (!input.value || !input.reportValidity()) return;
+        this.run(() => this.call(action,r.key,{value:input.valueAsNumber}),"Command sent. The reading updates after radiator confirmation.");
+      }));
+    }
+    heating.append(button("Close valve", () => this.run(() => this.call("position",r.key,{value:0}),"Close sent. Waiting for radiator readback.")));
+    const naming = this.details(panel,"Name and room",r.key+"/name");
+    const name = field(naming,"Name",element("input")); name.value = r.name; name.maxLength=80;
+    const room = field(naming,"Room",select([["","No room"],...Object.entries(this.data.areas)], r.area || ""));
+    naming.append(button("Save", () => this.run(() => this.call("name",r.key,{name:name.value,area:room.value}),"Radiator saved.")));
+    this.sensor(panel,r);
+    const update = this.details(panel,"Radiator firmware",r.key+"/update");
+    update.append(button("Check Shelly release notes", () => this.run(async () => {
+      this.releases.set(r.key,await this.call("releases",r.key));
+    },"Shelly release notes checked.")));
+    const release = this.releases.get(r.key);
+    if (release) update.append(element("p","Latest documented TRV release: "+release.published+
+      (release.newer === true ? " · Newer than installed" : release.newer === false ? " · Installed release is current or newer" : " · Installed version unknown")));
+    update.append(element("p","Check available versions and install from a phone within Bluetooth range using Shelly BLE Debug. The app shows transfer progress. The bridge reads the running build again on its hourly firmware check."),
+      link("Open Shelly’s update guide and app downloads",vendorUpdate));
+  }
+  sensor(panel,r) {
+    const controls = this.details(panel,"Regulator room sensor",r.key+"/source", () => {
+      if (!this.bindings.has(r.key)) load();
+    });
+    const current = element("p","Reading assignment…");
+    const options = [["","Use internal sensor"],...this.data.sensors.map(s => [s.key,
+      [s.name,this.data.areas[s.area],"endpoint "+s.ep, s.available ? pretty(s.temperature," °C") : "Offline"].filter(Boolean).join(" · ")])];
+    const choice = field(controls,"Temperature source",select(options));
+    const display = () => {
+      const targets = this.bindings.get(r.key);
+      choice.disabled = !Array.isArray(targets);
+      if (!Array.isArray(targets)) return;
+      current.textContent = "Assigned: " + (targets.map(k => options.find(o => o[0]===k)?.[1] || "Missing sensor "+k).join(", ") || "Internal sensor");
+      choice.value = targets[0] || "";
+    };
+    const load = async () => {
+      this.bindings.set(r.key,null);
+      try { this.bindings.set(r.key,await this.call("source",r.key)); display(); }
+      catch(e) {this.bindings.delete(r.key);current.textContent=e.message || String(e);}
+    };
+    controls.append(current,button("Refresh assignment",load),button("Apply source", () => {
+      if (choice.disabled) return;
+      let pending = false;
+      this.run(async () => {
+        const result = await this.call("assign",r.key,{sensor:choice.value});
+        this.bindings.set(r.key,result.targets);
+        pending = result.cleanup_pending;
+      }, () => pending ? "Assignment verified. Permission cleanup is pending and will retry automatically." :
+        "Assignment verified. Check the regulator sensor and reading for radiator confirmation.");
+    }));
+    display();
+  }
+  gatewayUpdate(box,b) {
+    const settings = this.details(box,"Bridge firmware",b.key+"/firmware");
+    const file = field(settings,"S3 Matter image",element("input")); file.type="file"; file.accept=".ota";
+    settings.append(button("Import image", () => {
+      if (!file.files.length) return;
+      this.run(async () => {
+        const response = await this.ha.fetchWithAuth("/api/blu_trv_bridge/image/"+b.key,
+          {method:"POST",body:file.files[0],headers:{"Content-Type":"application/octet-stream"}});
+        if (!response.ok) throw Error((await response.json()).error || "Import failed");
+        this.updates.delete(b.key);
+      },"Image imported. Check for an update to review the target.");
+    }),button("Check for update", () => this.run(async () => {
+      this.updates.set(b.key,await this.call("check",b.key));
+    },"Version check finished.")));
+    if (this.updates.has(b.key)) {
+      const update = this.updates.get(b.key);
+      settings.append(element("p",update ? "Available: "+update.name+" (version "+update.version+")" : "No newer version is available."));
+      if (update) settings.append(button("Install "+update.name, () => {
+        if (window.confirm("Install "+update.name+" on "+b.name+"? The bridge will restart.")) {
+          this.run(async () => {await this.call("install",b.key,{version:update.version});this.updates.delete(b.key);},
+            "Install requested. Check the bridge’s running version after restart.");
+        }
+      }));
+    }
+    settings.append(element("p","The H2 Thread radio uses a separate USB firmware image."));
+  }
+}
+if (!customElements.get("blu-trv-bridge-panel")) customElements.define("blu-trv-bridge-panel",BridgePanel);
