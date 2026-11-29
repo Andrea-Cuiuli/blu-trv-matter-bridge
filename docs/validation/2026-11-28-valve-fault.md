@@ -73,9 +73,27 @@ confirmed 0%. The host regression also exercised a fault arriving while a
 previously accepted move was in flight. That move failed and stayed failed
 after the fault cleared.
 
-The times above were recorded over USB. Home Assistant's history for the
-simulator and a controller capture of the separate Matter events both await
-confirmation.
+The times above came from USB diagnostics. The operator found the General
+fault entity in Home Assistant, but its history showed no Problem interval
+for that November 28 run. The cause remains unknown.
+
+### Home Assistant live check on November 29
+
+With **General fault** already visible on **Simulated TRV 0**, the bridge
+repeated the test on endpoint 3. All four simulated valves initially reported
+zero errors. The operator checked the current state before the fault was
+cleared, then checked the same entity's history.
+
+| Time at the bridge (CET) | USB diagnostic on slot 0 | Operator observation in HA |
+| --- | --- | --- |
+| 10:39:19 | Error mask 2, general fault active | General fault showed **Problem detected** |
+| 10:40:02 | Error mask 0, general fault clear | General fault returned to **OK**. History showed the Problem interval around 10:39–10:40 |
+
+The simulator stayed reachable at 0% throughout. The other three simulator
+error masks stayed clear. Only slot 0 received a fault injection. This
+verifies HA's binary sensor and its recorded state transitions. A controller
+capture of the separate Matter ValveFault events and a fault cycle on a
+physical radiator remain open.
 
 ## Calibration
 

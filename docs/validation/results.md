@@ -76,6 +76,8 @@ errors, calibrated status and a 19% opening. HA showed General fault clear.
 On the commissioned board, a simulated mounting fault rejected Open and Close
 on endpoint 3. Both succeeded after clearance. A fresh BLE read of the
 installed radiator confirmed an error mask of zero during the simulation.
+On November 29, HA showed the simulator's General fault change to Problem
+and back to OK. The operator also confirmed the interval in HA History.
 [Valve fault test](2026-11-28-valve-fault.md)
 
 ### Manual valve dial

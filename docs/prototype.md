@@ -81,17 +81,19 @@ advertisement timing, radio interference or battery consumption.
 
 On the parent bridge device in HA, select **Re-interview device** if the
 four simulator valves predate fault support. Open the diagnostic **General
-fault** for **Simulated TRV 0** (valve endpoint 3). Use the S3 USB console
-for the following steps.
+fault** for **Simulated TRV 0** (valve endpoint 3) and confirm it shows OK
+before the test. Use the S3 USB console for the following steps.
 
 1. Run `sim 0 errors 2` to inject Shelly's mounting-error bit into simulator
    slot 0. Check that General fault shows a problem while the valve stays
    available. `diag` should show `error_mask=2 general_fault=active` for that
-   slot. The other simulated valves have their own error registers.
+   slot. Keep the fault active until HA shows **Problem detected**.
 2. Run `sim_valve 0 40` and `sim_valve 0 0`. Both should return a
    cluster-specific fault and leave the reported position at its prior value.
 3. Run `sim 0 errors 0`. Confirm General fault returns to OK. Check the
-   reported position before sending any new command.
+   reported position before sending any new command. In the same entity's
+   **History**, select the test date and check the Problem interval against
+   the times you set and cleared the fault.
 
 The `errors` argument accepts a decimal mask from 0 to 15. All four bits
 use the [enrolled radiator's error mapping](validation/2026-11-28-valve-fault.md).
