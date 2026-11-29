@@ -80,6 +80,11 @@ On November 29, HA showed the simulator's General fault change to Problem
 and back to OK. The operator also confirmed the interval in HA History.
 [Valve fault test](2026-11-28-valve-fault.md)
 
+Three distinct BTHome packets omitted the external room temperature on one
+enrolled radiator. Two bonded reads returned zero for its raw external
+register. Direct delivery of an external temperature remains open.
+[External temperature and source compatibility](2026-11-29-external-temperature.md)
+
 ### Manual valve dial
 
 On 2026-11-28, the operator turned the dial on a directly enrolled radiator

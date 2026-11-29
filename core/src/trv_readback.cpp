@@ -36,7 +36,8 @@ std::optional<int> decode_trv_readback(TrvReadField field, const uint8_t *data, 
         return std::nullopt;
     const bool temperature = field == TrvReadField::target || field == TrvReadField::min_target ||
                              field == TrvReadField::max_target;
-    size_t expected = temperature || field == TrvReadField::functions ? 2 : 1;
+    size_t expected =
+        temperature || field == TrvReadField::functions || field == TrvReadField::external_raw_u16 ? 2 : 1;
     if (size != expected)
         return std::nullopt;
     int value = data[0];

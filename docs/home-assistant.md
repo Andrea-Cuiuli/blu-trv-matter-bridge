@@ -3,6 +3,12 @@
 The bridge exposes the installed radiator through HA's Matter integration. Which
 software can drive it depends on the entity or protocol that software accepts.
 
+In valve-only mode, the HA thermostat can use its configured room-temperature
+entity to calculate an opening and send that percentage to the Matter valve.
+The room sensor can use a different integration from the radiator. Feeding a
+temperature into the TRV's own regulator is a separate capability.
+[External room-temperature compatibility](validation/2026-11-29-external-temperature.md)
+
 | Client interface | How it works with the physical TRV |
 | --- | --- |
 | HA automation or thermostat with a percentage-capable `valve` output | Select the physical Matter valve. HA Core 2026.11.3 sends Open with a target for 1–100%, and Close for 0%. Read its `current_position` and availability. [HA implementation](https://github.com/home-assistant/core/blob/2026.11.3/homeassistant/components/matter/valve.py) |

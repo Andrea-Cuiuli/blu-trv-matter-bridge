@@ -9,6 +9,7 @@ struct TrvSensorSample {
     uint8_t packet_id;
     uint8_t battery_percent;
     int16_t measured_centi_c;
+    std::optional<int16_t> external_deci_c; // Signed third BTHome temperature object when present.
 };
 
 // Shelly Sample BTHome Data characteristic: v2 device-info byte followed by objects.

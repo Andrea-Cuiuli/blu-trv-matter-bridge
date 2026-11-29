@@ -13,6 +13,7 @@ enum class TrvReadField : uint8_t {
     errors,
     min_target,
     max_target,
+    external_raw_u16, // Opaque register readback. The vendor does not define an inactive encoding.
     count
 };
 // Target temperature is returned in centidegrees Celsius, position in percent,

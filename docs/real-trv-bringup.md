@@ -41,6 +41,15 @@ the optional sensor read separately from the position read. A missing or
 unsupported sample can leave the valve available while its sensors have no
 current value.
 
+To inspect external-temperature input, run `trv_reconnect SLOT`. After it
+finishes, run `trv_reconnect status`. The `external_raw_u16` line gives the
+register read status and raw unsigned word. The `TRV sensor_read` line shows
+the sample packet ID and the third BTHome temperature in signed tenths of a
+degree Celsius. `absent` means a decoded packet omitted that object.
+`unknown` means the sensor read returned no usable packet. These lines
+describe that BLE transaction.
+[External temperature test](validation/2026-11-29-external-temperature.md)
+
 The `Physical health` line in `diag` shows the calibration register (1 for
 calibrated, 0 for uncalibrated), the vendor error mask and the battery charge
 status. A register value of −1 means missing or stale. The documented error

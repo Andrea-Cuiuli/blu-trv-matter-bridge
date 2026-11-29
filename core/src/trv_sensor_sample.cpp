@@ -6,7 +6,7 @@ std::optional<TrvSensorSample> decode_trv_sensor_sample(const uint8_t *data, siz
     if (!data || length < 2 || (data[0] != 0x40 && data[0] != 0x44))
         return std::nullopt;
     std::optional<uint8_t> packet_id, battery;
-    std::optional<int16_t> measured;
+    std::optional<int16_t> measured, external;
     unsigned temperatures = 0;
     for (size_t pos = 1; pos < length;) {
         const auto id = data[pos++];
@@ -28,13 +28,15 @@ std::optional<TrvSensorSample> decode_trv_sensor_sample(const uint8_t *data, siz
             if (pos == length || ++temperatures > 3)
                 return std::nullopt;
             const int raw = value | (int(data[pos++]) << 8);
+            const int deci = raw < 0x8000 ? raw : raw - 0x10000;
             // Shelly encodes target, measured, then optional external temperature.
             if (temperatures == 2) {
-                const int centi = (raw < 0x8000 ? raw : raw - 0x10000) * 10;
+                const int centi = deci * 10;
                 if (centi < -27315 || centi > INT16_MAX)
                     return std::nullopt;
                 measured = static_cast<int16_t>(centi);
-            }
+            } else if (temperatures == 3)
+                external = static_cast<int16_t>(deci);
             break;
         }
         case 0x3a: // Button event, one byte.
@@ -50,6 +52,6 @@ std::optional<TrvSensorSample> decode_trv_sensor_sample(const uint8_t *data, siz
     }
     if (!packet_id || !battery || !measured)
         return std::nullopt;
-    return TrvSensorSample{*packet_id, *battery, *measured};
+    return TrvSensorSample{*packet_id, *battery, *measured, external};
 }
 } // namespace bridge

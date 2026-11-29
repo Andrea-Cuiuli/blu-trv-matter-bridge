@@ -29,12 +29,13 @@
 
 namespace {
 constexpr size_t field_count = size_t(bridge::TrvReadField::count);
-const char *names[] = {"target_centi_c", "position",           "calibration",       "functions",
-                       "errors",         "min_target_centi_c", "max_target_centi_c"};
+const char *names[] = {"target_centi_c", "position",           "calibration",        "functions",
+                       "errors",         "min_target_centi_c", "max_target_centi_c", "external_raw_u16"};
 const char *uuids[] = {"4936d0ba-ff05-472c-907b-6551898fc016", "c3020a1d-f05b-4430-b2e9-f97df761c33b",
                        "6db6f15e-43d6-425e-8669-5b449ab08250", "7ff16da2-6f68-4dc6-a97a-bee89d36e739",
                        "00a347f9-4a0a-4ad4-a2d5-1cc01f9b3fe8", "a4e3b1d7-7c92-4f38-b5a1-1d2e3f4a5b6c",
-                       "b5f4c2e8-8da3-5049-c6b2-2e3f4a5b6c7d"};
+                       "b5f4c2e8-8da3-5049-c6b2-2e3f4a5b6c7d", "5cb70992-381e-4c21-84d8-b7fd1173597e"};
+static_assert(std::size(names) == field_count && std::size(uuids) == field_count);
 enum class Phase { idle, queued, connecting, security, services, reading, configuring, disconnecting, done };
 const char *phases[] = {"idle",    "queued",      "connecting",    "security", "services",
                         "reading", "configuring", "disconnecting", "done"};
@@ -69,6 +70,7 @@ struct Snapshot {
     std::optional<int> first_position, later_position;
     bool encrypted = false, bonded = false, authenticated = false;
     std::optional<int> sensor_result;
+    std::optional<bridge::TrvSensorSample> sensor_sample;
     std::optional<int> firmware_result;
 };
 Snapshot snapshot;
@@ -347,6 +349,7 @@ void finish_sensor_read(int rc, std::optional<bridge::TrvSensorSample> sample = 
     record_trv_sensor_read(selected_slot, bindings.slots[selected_slot].identity, sample, rssi);
     portENTER_CRITICAL(&snapshot_lock);
     snapshot.sensor_result = rc;
+    snapshot.sensor_sample = sample;
     portEXIT_CRITICAL(&snapshot_lock);
     const auto &id = bindings.slots[selected_slot].identity;
     const uint64_t now = esp_timer_get_time() / 1000;
@@ -547,8 +550,14 @@ void next_read() {
     if (!active.load() || stopping)
         return;
     while (reading < field_count) {
-        if (reading >= first_limit && operation != Operation::position &&
-            operation != Operation::matter_setpoint) {
+        const bool external = reading == size_t(bridge::TrvReadField::external_raw_u16);
+        const bool wanted =
+            external
+                ? (operation == Operation::reconnect &&
+                   bindings.slots[selected_slot].state == bridge::EnrollmentState::verified && secure_peer())
+                : (reading < first_limit || operation == Operation::position ||
+                   operation == Operation::matter_setpoint);
+        if (!wanted) {
             ++reading;
             continue;
         }
@@ -802,8 +811,18 @@ void print_snapshot(const Snapshot &value) {
     std::printf("TRV operation=%s slot=%d encrypted=%u bonded=%u authenticated=%u\n",
                 operations[size_t(value.operation)], value.slot, unsigned(value.encrypted),
                 unsigned(value.bonded), unsigned(value.authenticated));
-    if (value.sensor_result)
-        std::printf("TRV sensor_read result=%d\n", *value.sensor_result);
+    if (value.sensor_result) {
+        std::printf("TRV sensor_read result=%d", *value.sensor_result);
+        if (const auto &sample = value.sensor_sample) {
+            std::printf(" packet_id=%u bthome_external_deci_c=", unsigned(sample->packet_id));
+            if (sample->external_deci_c)
+                std::printf("%d\n", int(*sample->external_deci_c));
+            else
+                std::printf("absent\n");
+        } else {
+            std::printf(" bthome_external_deci_c=unknown\n");
+        }
+    }
     if (value.firmware_result)
         std::printf("TRV firmware_read result=%d\n", *value.firmware_result);
     if (writes_position(value.operation))
