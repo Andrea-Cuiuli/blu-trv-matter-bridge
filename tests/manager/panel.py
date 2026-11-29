@@ -24,8 +24,8 @@ with sync_playwright() as playwright:
     page.add_script_tag(path=PANEL)
     page.evaluate("""() => {
       const s = {key:'27/1', name:'Room sensor', ep:1, temperature:19.2, available:true};
-      const r = {key:'29/11/one',name:'Radiator',mode:0,position:0,available:true,battery:37};
-      const b = {key:'29',name:'My bridge',device:'abc',version:1,firmware:'0.1.0',available:true,radiators:[r]};
+      const r = {key:'29/11/one',name:'TRV',mode:0,position:0,available:true,battery:37};
+      const b = {key:'29',name:'My bridge',device:'abc',version:3,pairing_modes:['valve_only','regulated'],firmware:'0.1.0',available:true,radiators:[r]};
       const data = {bridges:[b],sensors:[s],areas:{bath:'Bathroom'}};
       const panel = document.createElement('blu-trv-bridge-panel'); window.panel=panel;
       let source = [];
@@ -39,9 +39,21 @@ with sync_playwright() as playwright:
         if(action==='check') return {version:2,name:'0.2.0'};
         if(action==='install') b.requested = {version:2,name:'0.2.0'};
       },fetchWithAuth:async()=>({ok:true})};
-      window.discover=()=>{b.radiators.push({...r,key:'29/12/two',name:'New radiator',mode:4});return panel.refresh(true)};
+      window.showExisting=yes=>{b.radiators=yes?[r]:[];return panel.refresh(true);};
+      window.discover=()=>{b.radiators.push({...r,key:'29/12/two',name:'New TRV',mode:4});return panel.refresh(true)};
       document.body.append(panel);
     }""")
+    page.evaluate("showExisting(false)")
+    expect(
+        page.get_by_text("No enrolled TRVs are visible.", exact=False)
+    ).to_be_visible()
+    page.get_by_role("button", name="Refresh TRVs", exact=True).click()
+    assert page.evaluate(
+        "calls.some(x=>x[0]==='interview'&&x[1]==='29')&&!calls.some(x=>x[0]==='pair')"
+    )
+    page.evaluate("showExisting(true)")
+    page.evaluate("() => {panel.remove(); document.body.append(panel)}")
+    expect(page.get_by_role("heading", name="TRV", exact=True)).to_be_visible()
     page.get_by_text("Heating controls", exact=True).click()
     page.get_by_label("Opening (%)").fill("20")
     page.get_by_role("button", name="Set opening").click()
@@ -54,18 +66,20 @@ with sync_playwright() as playwright:
     page.get_by_text("Apply source", exact=True).click()
     expect(page.get_by_text("Assigned: Internal sensor", exact=True)).to_be_visible()
     page.get_by_text("Name and room", exact=True).click()
-    page.get_by_label("Name", exact=True).fill("Bath radiator")
+    page.get_by_label("Name", exact=True).fill("Bath TRV")
     page.get_by_label("Room", exact=True).select_option("bath")
     page.get_by_role("button", name="Save", exact=True).click()
-    expect(page.get_by_role("heading", name="Bath radiator · Bathroom")).to_be_visible()
-    page.get_by_role("button", name="Add a radiator").click()
+    expect(page.get_by_role("heading", name="Bath TRV · Bathroom")).to_be_visible()
+    page.get_by_role("button", name="Add a TRV").click()
     page.get_by_label("Control mode").select_option("4")
-    expect(page.get_by_text("hold the running bridge", exact=False)).to_contain_text(
-        "6 seconds"
+    page.get_by_role("button", name="Start pairing").click()
+    assert page.evaluate(
+        "calls.filter(x=>x[0]==='pair'&&x[1]==='29'&&x[2].mode==='regulated').length===1"
     )
+    expect(page.get_by_role("button", name="Start pairing")).to_be_disabled()
     page.evaluate("discover()")
     page.get_by_role("button", name="Name and assign room").click()
-    expect(page.get_by_role("heading", name="New radiator")).to_be_visible()
+    expect(page.get_by_role("heading", name="New TRV")).to_be_visible()
     page.get_by_text("Bridge firmware", exact=True).click()
     page.get_by_label("S3 Matter image").set_input_files(
         {

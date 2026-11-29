@@ -10,9 +10,9 @@ DefaultTimerDelegate timer;
 }
 
 PhysicalBattery::PhysicalBattery(uint16_t ep)
-    : RadiatorPowerSource(
-          ep, Config("Radiator batteries"_span, Power::BatReplaceabilityEnum::kUserReplaceable, timer)
-                  .MakeReplaceable("AA 1.5 V"_span, 2)) {}
+    : RadiatorPowerSource(ep,
+                          Config("TRV batteries"_span, Power::BatReplaceabilityEnum::kUserReplaceable, timer)
+                              .MakeReplaceable("AA 1.5 V"_span, 2)) {}
 
 DataModel::ActionReturnStatus PhysicalBattery::ReadAttribute(const DataModel::ReadAttributeRequest &r,
                                                              AttributeValueEncoder &out) {

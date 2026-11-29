@@ -14,7 +14,7 @@ and 11% valve opening. Home Assistant was already commissioned.
 
 ## Home Assistant setpoint write and restoration
 
-The operator sent `climate.set_temperature` to the enrolled radiator twice,
+The operator sent `climate.set_temperature` to the enrolled TRV twice,
 first to change its target and then to restore it. The bridge recorded an
 acknowledged BLE write for each request, read the target on the same
 connection and read it again on a separate encrypted, bonded connection.
@@ -26,7 +26,7 @@ connection and read it again on a separate encrypted, bonded connection.
 
 Durations are for the bridge's BLE operations. All four readbacks returned
 the original functions mask of 160, completed calibration and zero errors.
-The final reconnect confirmed the radiator was back at its original target
+The final reconnect confirmed the TRV was back at its original target
 with automatic regulation off.
 
 The operator also saw two HA sensors named **Temperatura**, each at 19.9°C.
@@ -39,5 +39,5 @@ Measurement and Thermostat. HA creates a sensor for each attribute.
 The four host test suites and five packaging tests passed. The setpoint
 tests cover device limits, unsupported precision, a changed starting target or
 regulator mask, expiration, single-use requests and confirmation of both target
-and flags. Long-duration control, a radiator regulating its own temperature,
+and flags. Long-duration control, a TRV regulating its own temperature,
 mode changes and device-type conformance have separate acceptance criteria.

@@ -1,19 +1,16 @@
 # Home Assistant clients and migration
 
-The bridge exposes the installed radiator through HA's Matter integration. Which
+The bridge exposes the installed TRV through HA's Matter integration. Which
 software can drive it depends on the entity or protocol that software accepts.
 
-For everyday control, open the radiator's device page for its valve, climate,
-battery, availability and installed firmware. The prototype pairs new radiators
-over USB. A temporary direct room-sensor test currently uses Matter Server to
-grant access. The [proposed HA management screen](architecture.md#proposed-management-experience)
-would guide enrollment and configure a sensor by room and name.
+For everyday control, open the TRV's device page for its valve, climate,
+battery, availability and installed firmware. The [bridge manager](manager.md) discovers existing TRVs, starts new BLE enrollments through S3 0.3.0, and assigns a Matter room sensor by name.
 
 In valve-only mode, the HA thermostat can use its configured room-temperature
 entity to calculate an opening and send that percentage to the Matter valve.
-The room sensor can use a different integration from the radiator. Feeding a
+The room sensor can use a different integration from the TRV. Feeding a
 temperature into the TRV's own regulator requires delivering the reading to
-the radiator. The prototype can read a same-fabric Matter temperature sensor
+the TRV. The prototype can read a same-fabric Matter temperature sensor
 with a scoped View grant. To test permission, use the bridge's read-only
 USB probe before configuring a persistent binding.
 [Room sensor setup](real-trv-bringup.md) ·
@@ -35,7 +32,7 @@ respective projects. See the [capability matrix](matter-mapping.md).
 
 ## Temperature entities
 
-An enrolled radiator can have two HA sensors named **Temperature**
+An enrolled TRV can have two HA sensors named **Temperature**
 (**Temperatura** in Italian). The standalone sensor reads
 `TemperatureMeasurement.MeasuredValue`. HA also creates a sensor from
 `Thermostat.LocalTemperature` on the same endpoint and uses that attribute as

@@ -1,4 +1,4 @@
-# Temperature and battery from an enrolled radiator
+# Temperature and battery from an enrolled TRV
 
 One installed BLU TRV on firmware 1.5.0 was already in valve-only mode on
 physical endpoint 11. The original Shelly gateway association had been removed
@@ -32,7 +32,7 @@ At the next scheduled poll, the bridge read and published 20.2°C, 38% battery
 and 11% opening. That automatic BLE transaction completed in 2.233 s.
 
 On the existing HA device the operator saw **Batteria** at 38% and a separate
-battery status of **Normal**. The percentage comes from the radiator. The SDK
+battery status of **Normal**. The percentage comes from the TRV. The SDK
 initializes the charge-level status to Normal, and the BLE sample supplied no
 charge-level category. The temperature sensor was absent on that first check.
 After the operator re-interviewed the parent bridge in HA, the temperature

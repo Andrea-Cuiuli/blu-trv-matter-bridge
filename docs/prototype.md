@@ -96,7 +96,7 @@ before the test. Use the S3 USB console for the following steps.
    the times you set and cleared the fault.
 
 The `errors` argument accepts a decimal mask from 0 to 15. All four bits
-use the [enrolled radiator's error mapping](validation/2026-11-28-valve-fault.md).
+use the [enrolled TRV's error mapping](validation/2026-11-28-valve-fault.md).
 The USB command addresses only the four simulator slots. The injections live
 in RAM and reset to zero on restart.
 

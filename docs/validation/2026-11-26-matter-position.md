@@ -106,7 +106,7 @@ was read. Restart the S3 and check for the same endpoint and a fresh sample.
 
 In Home Assistant, open the Matter integration and inspect the new valve's
 `current_position`. The default label for slot 0 is **Shelly BLU TRV 1**. Select
-the entity under Matter when the Shelly integration also exposes the radiator.
+the entity under Matter when the Shelly integration also exposes the TRV.
 
 Host tests cover a fresh zero, expiry at the threshold, a renewed sample, invalid
 percentages, source mismatch and a clock earlier than the observation. An absent
@@ -116,7 +116,7 @@ The original observation-only build rejected physical commands. [Bring-up proced
 
 ## First position write from the S3
 
-The operator switched off the Better Thermostat controlling this radiator. The
+The operator switched off the Better Thermostat controlling this TRV. The
 vendor gateway remained online. A fresh encrypted reconnect found 0%, a 4°C
 setpoint, functions mask 160, successful calibration and zero reported errors.
 
@@ -149,7 +149,7 @@ Endpoint 10 had counted two completed Matter operations and zero admission rejec
 The retained Close operation took 7,535 ms. Its encrypted, bonded preflight
 read found 0%, a 4°C setpoint, functions mask 160, successful calibration and
 zero errors. The operation returned code 3 before any write or post-command
-readback. The radiator was already at zero when the S3 checked. The cause and
+readback. The TRV was already at zero when the S3 checked. The cause and
 time of the change are unknown. This firmware retained only the most recent
 position operation, so the delayed BLE reading for Open could not be recovered.
 The HA state transitions passed for this run. A write that moves an open valve

@@ -1,9 +1,9 @@
-# Availability of an enrolled radiator during a battery interruption
+# Availability of an enrolled TRV during a battery interruption
 
 The operator removed one AA battery from an installed Shelly BLU TRV running
 firmware 1.5.0. The S3 and H2 stayed powered. The test used the existing HA OS
 Matter fabric and the same valve enrolled directly on endpoint 11. The original
-Shelly gateway association for this radiator had already been removed. The
+Shelly gateway association for this TRV had already been removed. The
 bridge ran the [physical thermostat build](2026-11-27-physical-thermostat.md).
 
 Before removal, a scheduled bonded read returned 11% opening, 20.0°C target,
@@ -36,7 +36,7 @@ report reachable, the S3 remained a Thread router, and endpoint 11 recorded
 one reachability loss. The minimum sampled free heap was 92,764 bytes, with
 a boot minimum of 87,484 bytes.
 
-## What the radiator retained
+## What the TRV retained
 
 | Reading | Before removing the battery | First automatic read after reinsertion |
 | --- | ---: | ---: |
@@ -52,12 +52,12 @@ only reads during the interruption and automatic recovery. It exposed the
 new readings to Matter. On this valve, a retained bond and regulator setting
 did not guarantee retention of either the opening or setpoint.
 
-## Restoring the test radiator
+## Restoring the test TRV
 
 After a fresh preflight at 100%, the bridge submitted an explicit
 USB request to restore the baseline opening of 11%. The BLE connection ended
 before an acknowledgment or either in-transaction readback arrived. A new
-4.628-second bonded read found the radiator at 11%, still at a 4.0°C target,
+4.628-second bonded read found the TRV at 11%, still at a 4.0°C target,
 with mask 160 and zero errors. The restore required one submitted position
 write. After this separate restore attempt, the endpoint was reachable and
 the loss counter read two. The first loss occurred during battery removal.
@@ -68,5 +68,5 @@ The operator restored the heating target through Home Assistant on the same
 physical climate entity. The bridge recorded one acknowledged write from
 4.0°C to 20.0°C and read back 20.0°C in the 4.601-second transaction. A
 separate 5.127-second bonded reconnect confirmed the original 20.0°C target,
-11% opening and functions mask 160. The radiator reported completed calibration
+11% opening and functions mask 160. The TRV reported completed calibration
 and zero errors.

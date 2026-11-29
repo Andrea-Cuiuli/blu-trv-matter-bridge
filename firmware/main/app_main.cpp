@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "ble_diagnostics.h"
 #include "bridge/bridge.hpp"
-#include "bridge/enrollment.hpp"
+#include "enrollment_actions.h"
 #include "matter_trv_position.h"
 #include "trv_gatt_probe.h"
 #include "trv_valve_cluster.h"
@@ -187,6 +187,7 @@ static void confirm_boot_health() {
     checked = true;
 }
 static void publish(intptr_t) {
+    poll_trv_enrollment();
     simulator.step(engine, now_ms());
     publishing = true;
     for (size_t d = 0; d < bridge::device_count; ++d) {
@@ -220,6 +221,7 @@ static void create_devices(node_t *node) {
     endpoint::aggregator::config_t aggregator_config;
     auto *aggregator = endpoint::aggregator::create(node, &aggregator_config, ENDPOINT_FLAG_NONE, nullptr);
     ESP_ERROR_CHECK(aggregator && endpoint::get_id(aggregator) == 1 ? ESP_OK : ESP_FAIL);
+    add_enrollment_actions(aggregator);
     for (size_t d = 0; d < bridge::device_count; ++d) {
         endpoint::bridged_node::config_t bc;
         bc.bridged_device_basic_information.reachable = false;
@@ -458,47 +460,6 @@ static int commissioning_command(int argc, char **argv) {
                ? 0
                : 1;
 }
-// Read the S3 BOOT button only after startup and after observing a release.
-static void poll_enrollment_button() {
-    static bool armed = false, regulated = false;
-    static int64_t pressed = 0, deadline = 0;
-    static unsigned session = 0;
-    const int64_t now = esp_timer_get_time() / 1000;
-    const bool down = gpio_get_level(GPIO_NUM_0) == 0;
-    if (!armed) {
-        if (!down)
-            armed = true;
-        return;
-    }
-    if (session) {
-        if (now > deadline || !ble_diagnostic_scan_active()) {
-            ble_addr_t peer{};
-            if (now <= deadline && pairing_scan_peer(session, peer))
-                enroll_pairing_peer(peer, regulated);
-            session = 0;
-            deadline = 0;
-            armed = false;
-        }
-        return;
-    }
-    if (deadline) {
-        if (now >= deadline)
-            deadline = 0;
-        else if (start_pairing_scan(session))
-            deadline = now + 15000;
-        return;
-    }
-    if (down && !pressed)
-        pressed = now;
-    if (!down && pressed) {
-        auto held = now - pressed;
-        pressed = 0;
-        if (auto selection = bridge::button_regulation(held)) {
-            regulated = *selection;
-            deadline = now + 10000;
-        }
-    }
-}
 extern "C" void app_main() {
     ESP_ERROR_CHECK(nvs_flash_init()); // fail visibly; never erase credentials automatically
     load_identity();
@@ -566,7 +527,6 @@ extern "C" void app_main() {
     register_ble_diagnostics();
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
     for (;;) {
-        poll_enrollment_button();
         if (chip::DeviceLayer::PlatformMgr().ScheduleWork(publish, 0) != CHIP_NO_ERROR)
             publish_rejections.fetch_add(1);
         vTaskDelay(pdMS_TO_TICKS(250));

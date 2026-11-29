@@ -30,7 +30,7 @@ reachability, confirmed position and sample age. Slot 0 has the default Matter
 label **Shelly BLU TRV 1**. Look for its valve in **Settings → Devices & services →
 Matter → Devices** and inspect the entity's `current_position` in Developer Tools →
 States. Match the new entity to the Matter integration. The existing Shelly
-integration may also have an entity for the same radiator. Leave its heating
+integration may also have an entity for the same TRV. Leave its heating
 automations attached to the existing control path during this read-only test.
 
 The physical Matter endpoint accepts standard Open, Close and percentage commands. Use `trv_reconnect 0` for an immediate encrypted read and
@@ -66,13 +66,13 @@ trial, remove that individual entry when testing finishes if the bridge no
 longer needs to read the sensor.
 [Matter Server access control editor](https://github.com/matter-js/matterjs-server/blob/v1.5.0/packages/dashboard/src/components/dialogs/acl/node-acl-add-dialog.ts)
 
-For a temporary test on a valve-only radiator, `trv_room SLOT once NODE ENDPOINT FABRIC`
+For a temporary test on a valve-only TRV, `trv_room SLOT once NODE ENDPOINT FABRIC`
 reads the sensor again and forwards the reading. A bench trial can use
 `trv_room SLOT test 184` to supply 18.4°C. Start with no configured temperature
 binding and internal sensing active. Check a fresh BTHome reading and restore
 with `trv_room SLOT internal`. Both trials expire after three minutes.
 For continuous use, configure one unicast Binding entry on the physical
-radiator endpoint, specifying the sensor node, sensor endpoint and Temperature
+TRV endpoint, specifying the sensor node, sensor endpoint and Temperature
 Measurement cluster (0x0402). Remove that binding to return to internal sensing.
 Verify the return on a fresh BLE connection before removing an enrollment.
 
@@ -86,12 +86,12 @@ level to Critical and its replacement-needed flag to true. The same line shows
 `general_fault` as `active` for any documented error or `clear` for an error
 mask of zero. A missing, expired or reserved-only reading gives `unknown`.
 On an existing installation, re-interview the parent Matter bridge to refresh
-Home Assistant's list of diagnostics on the radiator.
+Home Assistant's list of diagnostics on the TRV.
 [Battery health measurements](validation/2026-11-28-battery-health.md) · [Valve fault mapping](validation/2026-11-28-valve-fault.md)
 
 Shelly identifies the mounting indication `bPL` as the head being off its
 backplate. Refitting can start mechanical calibration. The simulator can
-exercise this diagnostic while an installed radiator stays mounted.
+exercise this diagnostic while an installed TRV stays mounted.
 [Shelly mounting indication](https://kb.shelly.cloud/knowledge-base/shelly-blu-trv) · [Simulator fault test](prototype.md#test-a-valve-fault-in-home-assistant)
 
 In `diag`, the `Physical BLE link` line gives the last connected-link signal
@@ -107,7 +107,7 @@ device page, open **Device info → ⋮ → Re-interview device**. Then check th
 physical valve's **Sensors** section again. HA discovers temperature from
 Temperature Measurement's MeasuredValue. [HA sensor discovery](https://github.com/home-assistant/core/blob/dev/homeassistant/components/matter/sensor.py) · [HA Matter device interview](https://www.home-assistant.io/blog/2024/02/07/release-20242/#matter-diagnostics-and-actions)
 
-After enrollment, open the physical radiator in Home Assistant and check
+After enrollment, open the physical TRV in Home Assistant and check
 **Device info → Firmware** for its installed Shelly build. To repeat the read
 over USB, run `trv_reconnect SLOT`, wait for `trv_reconnect status` to show
 `firmware_read result=0`, then run `diag`. The `Physical firmware` line
@@ -242,7 +242,7 @@ Use `diag` to identify the physical slot and endpoint. Over private USB, run
 additional argument to require an exact match. The command works with the
 valve offline. It removes the selected local BLE bond, the bridged Matter
 endpoint and its persistent enrollment. The valve's own settings and peer list
-are stored on the radiator. The bridge stays commissioned in Home Assistant.
+are stored on the TRV. The bridge stays commissioned in Home Assistant.
 
 Check for `result=ESP_OK`, `state=empty` in `trv_enroll status`, and the
 endpoint's absence from `diag`. A busy reply means a BLE operation is in
@@ -293,7 +293,7 @@ valve through the already-commissioned bridge, and confirm bounded movement by
 fresh readback. Verify operation with no vendor gateway assisting the test valve;
 do not disconnect a gateway still needed for the other installed valves.
 
-### Isolate an installed valve while the other radiators stay on Shelly
+### Isolate an installed valve while the other TRVs stay on Shelly
 
 Save the selected valve's gateway component ID, peer identity, local and remote
 configuration, schedules and latest status privately. Find the component in
@@ -316,7 +316,7 @@ uses `trv_enroll` in an empty slot. Record which path was exercised.
 ## 6. Compare an externally commanded movement with the Matter report
 
 Use an enrolled valve in valve-only mode with a known starting position. Coordinate
-with whoever controls the installed radiator so a second writer cannot change its
+with whoever controls the installed TRV so a second writer cannot change its
 position during the test. Keep the existing boiler lease and temperature lock in
 service. If the valve is under active control, observe a normal heating cycle.
 
@@ -370,7 +370,7 @@ reopening. Boiler lease decisions remain in HA.
 
 Use the physical valve under the Matter integration. Confirm its endpoint with
 `diag` and read its position with `trv_reconnect SLOT` before changing anything.
-Coordinate other writers for this radiator and record its live starting position.
+Coordinate other writers for this TRV and record its live starting position.
 
 1. In Developer Tools → Actions choose **Valve: Close** if the valve is already
    at 0%. Target the Matter valve and run the action. This exercises the command
@@ -393,12 +393,12 @@ Coordinate other writers for this radiator and record its live starting position
 The bridge accepts one BLE operation at a time. A busy request must be issued
 again by the caller after fresh feedback. Finite timed opens and finite default
 durations are unsupported in this prototype. Verify concurrent clients, an absent
-valve, restart, and operation with the original gateway absent for this radiator
+valve, restart, and operation with the original gateway absent for this TRV
 before using this control in an automation.
 
 ## 9. Test a physical thermostat setpoint
 
-With automatic temperature control disabled on the tested 1.5.0 radiator, the
+With automatic temperature control disabled on the tested 1.5.0 TRV, the
 physical dial adjusts the valve opening in percent. Use the climate action
 below to test the stored temperature target. To check a manual dial change,
 record the starting opening and the final three digits while the display is
@@ -410,11 +410,11 @@ feedback. A separate `trv_reconnect SLOT` check requests an immediate BLE read.
 
 1. On the private console run `diag` and record the enrolled endpoint, current
    setpoint, regulator, opening and limits. Temperatures in the diagnostics
-   are in hundredths of a degree Celsius. Pick an isolated radiator and a
+   are in hundredths of a degree Celsius. Pick an isolated TRV and a
    small reversible target change. With the regulator enabled, a new setpoint
    can move the valve.
 2. After upgrading an existing bridge, re-interview the parent Matter bridge
-   in HA and open the enrolled radiator. Under **Developer Tools → Actions**,
+   in HA and open the enrolled TRV. Under **Developer Tools → Actions**,
    choose **Climate: Set target temperature** (`climate.set_temperature`),
    select its physical climate entity and supply just the new temperature.
    Leave the optional HVAC mode field blank. In valve-only mode HA reports
@@ -428,11 +428,11 @@ feedback. A separate `trv_reconnect SLOT` check requests an immediate BLE read.
 
 ## 10. Check availability and recovery after a battery interruption
 
-1. Choose a radiator that can be offline for about 11 minutes. Leave the
-   bridge powered and the radiator mounted. Record the physical endpoint,
+1. Choose a TRV that can be offline for about 11 minutes. Leave the
+   bridge powered and the TRV mounted. Record the physical endpoint,
    opening, target, regulator flags and `reachability_losses` from the last
    successful bonded read and `diag`.
-2. Remove one AA battery from that radiator. Between automatic BLE polls,
+2. Remove one AA battery from that TRV. Between automatic BLE polls,
    read `diag` over USB. The timeout runs from the **last confirmed position**
    and expires at 630,000 ms. A failed poll leaves the sample timestamp alone.
    To measure automatic recovery, let the scheduled polls run throughout.
@@ -446,6 +446,6 @@ feedback. A separate `trv_reconnect SLOT` check requests an immediate BLE read.
    HA recovers without a device re-interview.
 5. After automatic recovery, run `trv_reconnect SLOT` once. Compare the
    returned target, full functions mask, position, calibration and errors
-   with the baseline. In the firmware 1.5.0 test, the radiator came back at
+   with the baseline. In the firmware 1.5.0 test, the TRV came back at
    100% open with a 4.0°C target. Restore the agreed baseline explicitly
-   when needed, then confirm it on the radiator. [Observed recovery](validation/2026-11-28-battery-interruption.md)
+   when needed, then confirm it on the TRV. [Observed recovery](validation/2026-11-28-battery-interruption.md)

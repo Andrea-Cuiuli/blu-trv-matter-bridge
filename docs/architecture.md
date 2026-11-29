@@ -32,11 +32,11 @@ architectures concurrently.
 
 ### Home Assistant management
 
-The optional [Home Assistant manager](manager.md) is a local custom integration with an administrator-only sidebar panel. It discovers bridges and physical radiator endpoints through HA's existing Matter controller. It resolves their HA device names and areas, and uses their fabric-scoped node identities and stable radiator enrollment IDs for operations. Each independently powered bridge handles BLE enrollment through a timed S3 BOOT press. The guide waits for the selected mode on a fresh bonded connection before naming the radiator.
+The optional [Home Assistant manager](manager.md) is a local custom integration with an administrator-only sidebar panel. It discovers bridges and physical TRV endpoints through HA's existing Matter controller. It resolves their HA device names and areas, and uses their fabric-scoped node identities and stable TRV enrollment IDs for operations. S3 0.3.0 exposes two named standard Actions on its Aggregator (endpoint 1). InstantAction requests one bounded BLE enrollment window with the selected regulator mode. Its endpoint list identifies the aggregator whose bridged membership can change. Firmware requires an authenticated CASE session with Administer access on this cluster. Both the panel and the local S3 BOOT button use the same enrollment routine. The TRV owner opens pairing on the TRV itself. The guide waits for the selected mode on a fresh bonded connection before naming the TRV.
 
-The manager assigns room sensors using standard Binding and endpoint-scoped CASE View permission. It preserves unrelated entries, verifies list writes and records ownership before creating a permission. Before releasing a grant it reads the bridge's complete endpoint and binding lists. Missing responses defer cleanup. HA retries cleanup every ten minutes and on subsequent assignments. The panel shows the configured source separately from the temperature confirmed by the radiator. [Matter Server controller operations](https://github.com/matter-js/matterjs-server/blob/v1.5.5/docs/websockets_api.md)
+The manager assigns room sensors using standard Binding and endpoint-scoped CASE View permission. It preserves unrelated entries, verifies list writes and records ownership before creating a permission. Before releasing a grant it reads the bridge's complete endpoint and binding lists. Missing responses defer cleanup. HA retries cleanup every ten minutes and on subsequent assignments. The panel shows the configured source separately from the temperature confirmed by the TRV. [Matter Server controller operations](https://github.com/matter-js/matterjs-server/blob/v1.5.5/docs/websockets_api.md)
 
-The S3 update path uses the Matter Server image store and the bridge's root OTA Requestor. The radiator update path checks vendor release notes and opens the manufacturer's BLE updater. [Update and field validation boundaries](updates.md)
+The S3 update path uses the Matter Server image store and the bridge's root OTA Requestor. The TRV update path checks vendor release notes and opens the manufacturer's BLE updater. [Update and field validation boundaries](updates.md)
 
 ### Firmware layers
 
@@ -74,7 +74,7 @@ Root endpoint 0 includes gateway identity and OTA Requestor; Aggregator is 1. Fo
 stable bridged thermostat parents use 2, 4, 6, 8; child Water Valve endpoints use
 3, 5, 7, 9. Each parent has Bridged Device Basic Information and Power Source.
 Descriptor parent links express composition. Water Valve device type is used because
-HA valve discovery requires it. Whether a radiator actuator legitimately meets that
+HA valve discovery requires it. Whether a TRV actuator legitimately meets that
 device type and whether HA groups its child with the thermostat are **open conformance
 gates**. This layout is an experiment, not a frozen public ABI or certification claim.
 Do not map valve percentage to heating demand, On/Off, fan speed or window covering.
@@ -141,7 +141,7 @@ The enrolled endpoint also serves the Thermostat device type. The bridge reads
 the target temperature and regulator flags with each position poll. LocalTemperature
 uses the same measured sample as the temperature sensor. The reported heating
 setpoint comes from the bonded target characteristic. SystemMode reports Heat
-when the radiator regulates temperature and Off when its regulator is disabled.
+when the TRV regulates temperature and Off when its regulator is disabled.
 This describes the temperature regulator. The separate valve still reports its
 physical opening in either mode.
 
@@ -149,10 +149,10 @@ A setpoint write enters the shared BLE queue once, expires after 15 seconds
 before submission and belongs to one enrollment identity. The bridge checks
 the live starting target, the full function mask, calibration, errors and
 the supported range. A changed starting target rejects the write unless the
-radiator already reached the requested value. If the TRV advertises configured
+TRV already reached the requested value. If the TRV advertises configured
 limit characteristics, both must return valid limits. On firmware with neither
 characteristic, the bridge uses the vendor's absolute 4.0–30.0°C range and
-checks the result on the radiator. Unsupported precision is rejected.
+checks the result on the TRV. Unsupported precision is rejected.
 
 Only the target characteristic is written. A second read of the target and
 function mask establishes success. Between acceptance and readback the Matter

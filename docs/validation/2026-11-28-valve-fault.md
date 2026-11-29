@@ -1,4 +1,4 @@
-# Radiator fault reporting and calibration
+# TRV fault reporting and calibration
 
 One directly enrolled BLU TRV running Shelly 1.5.0 reported that it was calibrated
 and had zero active errors. The S3 recovered its bond and Matter endpoint 11
@@ -25,7 +25,7 @@ diagnostics retain the full vendor mask and the independent calibration register
 [Shelly BLU TRV error definitions](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU_ZB/trv/) ·
 [Pinned Matter valve cluster](https://github.com/espressif/connectedhomeip/blob/0998b87db7aeed765852b778e79cb7d2afb1f909/src/app/zap-templates/zcl/data-model/chip/valve-configuration-and-control-cluster.xml)
 
-| Input from the enrolled radiator | Matter attribute read |
+| Input from the enrolled TRV | Matter attribute read |
 | --- | --- |
 | Fresh error mask of zero | 0, clear |
 | Any documented error bit set, including alongside reserved bits | 1, GeneralFault |
@@ -51,13 +51,13 @@ of the corresponding Matter events still need an end-to-end test.
 
 ## Simulated mounting fault on the commissioned bridge
 
-The four simulator valves and each enrolled radiator use the same native
+The four simulator valves and each enrolled TRV use the same native
 Matter server code to publish GeneralFault. On S3 application
 `8a9812251a75689dd0ed6356a86fc041507a5507afccaa9090879c8ee3662281`,
 the USB command `sim 0 errors 2` supplied a simulated mounting error on
 endpoint 3. The endpoint stayed reachable and its fault changed from clear
 to active. Simulator slots 1–3 stayed clear. An independent 7.932-second
-bonded read of the enrolled radiator on endpoint 11 confirmed 19% open,
+bonded read of the enrolled TRV on endpoint 11 confirmed 19% open,
 a 20.0°C target, automatic regulation off and zero errors during the fault.
 
 Both an Open request for 40% and a Close request reached the simulated
@@ -93,7 +93,7 @@ The simulator stayed reachable at 0% throughout. The other three simulator
 error masks stayed clear. Only slot 0 received a fault injection. This
 verifies HA's binary sensor and its recorded state transitions. A controller
 capture of the separate Matter ValveFault events and a fault cycle on a
-physical radiator remain open.
+physical TRV remain open.
 
 ## Calibration
 
@@ -102,7 +102,7 @@ the calibrated state. Writing 1 starts a mechanical calibration. The Matter
 valve cluster defines Open and Close. Thermostat.LocalTemperatureCalibration
 applies a temperature offset, and Closure Control.Calibrate applies to a
 closure device. A standard command and a distinct standard status for
-radiator calibration remain release blockers.
+TRV calibration remain release blockers.
 [Shelly calibration register](https://shelly-api-docs.shelly.cloud/docs-ble/Devices/BLU_ZB/trv/) ·
 [Matter thermostat definition](https://github.com/espressif/connectedhomeip/blob/0998b87db7aeed765852b778e79cb7d2afb1f909/src/app/zap-templates/zcl/data-model/chip/thermostat-cluster.xml) ·
 [Matter closure definition](https://github.com/espressif/connectedhomeip/blob/0998b87db7aeed765852b778e79cb7d2afb1f909/src/app/zap-templates/zcl/data-model/chip/closure-control-cluster.xml)

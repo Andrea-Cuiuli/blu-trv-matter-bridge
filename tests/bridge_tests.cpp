@@ -110,24 +110,24 @@ int main() {
     CHECK(delayed.state(0).reported->position == 30); // Off never fabricates closure
 
     Engine with_fault;
-    Simulator radiator;
-    radiator.step(with_fault, 0);
+    Simulator trv;
+    trv.step(with_fault, 0);
     CHECK(with_fault.request(0, Field::position, 60, 1));
     CHECK(with_fault.request(1, Field::position, 25, 1));
-    radiator.step(with_fault, 1);
-    radiator.faults[0].errors = 2;
-    radiator.step(with_fault, 501); // Fault arrives when the move was due.
+    trv.step(with_fault, 1);
+    trv.faults[0].errors = 2;
+    trv.step(with_fault, 501); // Fault arrives when the move was due.
     CHECK(with_fault.state(0).reachable && with_fault.state(0).reported->errors == 2);
     CHECK(position(with_fault).outcome == Outcome::failed && with_fault.state(0).reported->position == 0);
     CHECK(with_fault.state(1).reported->errors == 0 && with_fault.state(1).reported->position == 25);
     CHECK(!with_fault.request(0, Field::position, 0, 502));
-    radiator.faults[0].errors = 0;
-    radiator.step(with_fault, 503);
-    radiator.step(with_fault, 1005);
+    trv.faults[0].errors = 0;
+    trv.step(with_fault, 503);
+    trv.step(with_fault, 1005);
     CHECK(with_fault.state(0).reported->position == 0 && position(with_fault).outcome == Outcome::failed);
     CHECK(with_fault.request(0, Field::position, 45, 1006));
-    radiator.step(with_fault, 1006);
-    radiator.step(with_fault, 1506);
+    trv.step(with_fault, 1006);
+    trv.step(with_fault, 1506);
     CHECK(with_fault.state(0).reported->position == 45 && position(with_fault).outcome == Outcome::confirmed);
 
     Identity id;

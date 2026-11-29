@@ -24,7 +24,7 @@ The valve reported 20% immediately and 0% on the delayed USB read. In a later
 test HA sent both commands through Matter and displayed 20%/open and 0%/closed.
 The bridge found zero during the Close preflight and submitted no closing write.
 
-The [isolated radiator test](2026-11-27-direct-enrollment.md) records a Matter
+The [isolated TRV test](2026-11-27-direct-enrollment.md) records a Matter
 Close issued from a confirmed 16%, its immediate zero and its delayed reversal,
 followed by removal of the selected Shelly gateway association. The bridge then
 read all five fields over its existing bond. The valve declined the first
@@ -37,7 +37,7 @@ image. After the S3 update, the same HA cycle passed again, the valve stayed
 available and the endpoint recorded zero reachability losses.
 The same report records [verified removal from the bridge](2026-11-27-direct-enrollment.md#preparing-an-empty-slot-for-first-enrollment).
 The empty slot and absence of the retired endpoint survived an S3 reboot.
-After the operator factory-reset the radiator, the bridge enrolled it into the
+After the operator factory-reset the TRV, the bridge enrolled it into the
 empty slot, assigned endpoint 11 and switched automatic regulation from on to
 off. A new encrypted connection confirmed the change and the 11% opening.
 After an S3 restart, the operator confirmed the new HA Matter valve showed 11%.
@@ -48,51 +48,51 @@ on that endpoint. HA displayed 38% and discovered the temperature sensor after
 a bridge re-interview. A separate encrypted read confirmed the 20.0°C setpoint
 and disabled regulator. [Physical sensor validation](2026-11-27-physical-sensors.md)
 
-HA set the same radiator to 20.5°C and restored its original 20.0°C target.
+HA set the same TRV to 20.5°C and restored its original 20.0°C target.
 An independent bonded reconnect after each write confirmed the target, 11%
 opening and disabled regulator. [Physical thermostat test](2026-11-27-physical-thermostat.md)
 
 During a [battery interruption](2026-11-28-battery-interruption.md), HA showed
 the physical valve and climate unavailable. The bridge automatically recovered
-endpoint 11 and its bond. The radiator retained its disabled regulator but
+endpoint 11 and its bond. The TRV retained its disabled regulator but
 returned at 100% open with a 4.0°C target.
 
-The bridge read the radiator's installed 1.5.0 firmware build directly over a
+The bridge read the TRV's installed 1.5.0 firmware build directly over a
 bonded BLE connection and published the complete string on the same endpoint.
-The operator confirmed the firmware string appeared on the radiator in Home Assistant.
+The operator confirmed the firmware string appeared on the TRV in Home Assistant.
 [Installed firmware test](2026-11-28-installed-firmware.md)
 
-USB showed connected BLE signal strength for the enrolled radiator after the
+USB showed connected BLE signal strength for the enrolled TRV after the
 bridge rebooted and on two bonded reconnects. A standard Home Assistant
 mapping remains open. [Measurements and protocol review](2026-11-28-ble-signal.md)
 
-The bridge now reads the radiator's battery-low flag along with its calibration
+The bridge now reads the TRV's battery-low flag along with its calibration
 and error registers. Two bonded reads found the flag clear. HA showed 37% and
 Normal. [Battery health test](2026-11-28-battery-health.md)
 
-The S3 exposed the enrolled radiator's aggregate error as the standard Matter
+The S3 exposed the enrolled TRV's aggregate error as the standard Matter
 valve fault. The restart poll and an independent reconnect each returned zero
 errors, calibrated status and a 19% opening. HA showed General fault clear.
 On the commissioned board, a simulated mounting fault rejected Open and Close
 on endpoint 3. Both succeeded after clearance. A fresh BLE read of the
-installed radiator confirmed an error mask of zero during the simulation.
+installed TRV confirmed an error mask of zero during the simulation.
 On November 29, HA showed the simulator's General fault change to Problem
 and back to OK. The operator also confirmed the interval in HA History.
 [Valve fault test](2026-11-28-valve-fault.md)
 
-On one enrolled radiator, separate encrypted connections confirmed a temporary
+On one enrolled TRV, separate encrypted connections confirmed a temporary
 18.4°C external reading and its removal after restoration of the internal sensor.
-The radiator remained 19% open with a 20.0°C target and automatic regulation off.
+The TRV remained 19% open with a 20.0°C target and automatic regulation off.
 With read access on an IKEA Matter sensor, the bridge subsequently received
-20.36°C and confirmed 20.4°C on the radiator. An independent reconnect
+20.36°C and confirmed 20.4°C on the TRV. An independent reconnect
 confirmed restoration after that test.
 [External temperature and source compatibility](2026-11-29-external-temperature.md)
 
 ### Manual valve dial
 
-On 2026-11-28, the operator turned the dial on a directly enrolled radiator
+On 2026-11-28, the operator turned the dial on a directly enrolled TRV
 running 1.5.0 with automatic regulation disabled. The prior confirmed opening
-was 11%. The radiator displayed `013`, and the operator confirmed
+was 11%. The TRV displayed `013`, and the operator confirmed
 `current_position: 13` on the Home Assistant Matter valve.
 
 Two explicit bonded reads returned 13% (7.078 s and 5.472 s), and the bridge
@@ -112,14 +112,14 @@ The following automatic poll, approximately 302 seconds after the previous
 sample, again returned 10%. Its stored BLE result showed a successful bonded
 read lasting 1.893 seconds, with position 10%, target 20.0°C and functions
 mask 160. The bridge had recorded zero completed Matter valve commands since
-boot. The HA value matched the radiator's BLE report. The reason for the
+boot. The HA value matched the TRV's BLE report. The reason for the
 one-point difference from the dial display remains open for this adjustment.
 
 In two more dial trials the operator selected `020`, waited until flashing
 stopped and the display went dark, then woke it and saw `019` both times.
 After the trials a fresh bonded read returned 19%, and endpoint 11 reported
 19%. The target was 20.0°C, automatic regulation was off and the error
-register was zero. These observations establish what the radiator displayed
+register was zero. These observations establish what the TRV displayed
 and reported. The cause of the difference is still open.
 
 ## Original foundation validation
@@ -161,7 +161,15 @@ The local S3 build passed the resolved Thread, BLE and OTA checks. Four C++ host
 
 The HA Core 2026.11.3 runtime harness exercised panel registration, administrator access, a reconstructed bridge and sensor inventory, stale enrollment rejection, native valve and climate service dispatch, and OTA import/selection checks. Chromium at 390 × 844 exercised the enrollment guide, name and room assignment, heating controls, binding and removal, and cancellation and confirmation of a gateway update. Both harnesses used fixture devices.
 
-The binding tests exercised two radiators sharing one sensor, reassignment, controller restart, a rejected binding write, an offline sensor and deferred grant cleanup. The live public vendor changelog identified 1.5.0 for the BLU TRV. The installed TRV, the running S3 and HA OS installation were outside these tests. [Installation and field checks](../manager.md)
+The binding tests exercised two TRVs sharing one sensor, reassignment, controller restart, a rejected binding write, an offline sensor and deferred grant cleanup. The live public vendor changelog identified 1.5.0 for the BLU TRV. The installed TRV, the running S3 and HA OS installation were outside these tests. [Installation and field checks](../manager.md)
+
+## HA discovery and S3 0.3.0
+
+The directly enrolled TRV was present on the bridge at endpoint 11, reachable at **19%**, while its manager card was missing in HA. The previous manager required both cluster feature-map paths and a lowercase hexadecimal UniqueID in the cached interview before it would display an endpoint. The new manager reads the actual bridge topology, recognizes TRV server clusters, and displays partially identified TRVs with read-only readings. The exact attributes present in the user's HA cache were unavailable for this test.
+
+USB2 inspection identified the active S3 app at offset `0x20000`. The earlier 0.1.0 application was backed up and the 0.3.0 write verified against the new binary. After restart the board reported Thread Router, router eligibility, Wi-Fi uninitialized and a fresh bonded 19% position on the same endpoint 11. The update wrote only the active S3 application partition.
+
+The HA runtime tests exercise incomplete interviews, a TRV missing from the aggregator but present in root membership, live position updates, missing identities, endpoint removal and targeted standard Actions for both enrollment modes. Mobile Chromium exercised **Refresh TRVs**, leaving and reopening the panel, and **Start pairing**. These controller and UI tests used fixtures. First enrollment of a new physical TRV using the HA action and confirmation of the corrected card in the installation remain field checks. [Using the manager](../manager.md)
 
 ## Pending evidence and release gates
 
@@ -171,8 +179,8 @@ after successful HA commissioning. The user confirmed four simulated climates,
 four valve controls and battery entities. Test-DCL trust is required on the controller
 for this development image. Mesh forwarding performance, Wi-Fi RF inactivity,
 device-type conformance and a full review of HA composition/grouping
-remain open. The single-radiator tests above record BLE command durations,
-position feedback and setpoint readback. Four-radiator latency and concurrency,
+remain open. The single-TRV tests above record BLE command durations,
+position feedback and setpoint readback. Four-TRV latency and concurrency,
 RF coexistence under Thread traffic, persistence through OTA, Matter Server
 9.3.0 OTA import/install/rollback, maintenance parity, TRV updates and the
 14-day pilot still require validation.

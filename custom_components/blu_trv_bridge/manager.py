@@ -2,11 +2,12 @@
 """Home Assistant registry and Matter controller operations for this bridge."""
 
 import asyncio
-import re
 from contextlib import suppress
 from time import monotonic
 
 from aiohttp import ClientError
+from chip.clusters.Objects import Actions
+from chip.clusters.Types import NullValue
 from homeassistant.components.matter.helpers import get_device_id, get_matter
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -18,10 +19,17 @@ from matter_server.common.errors import MatterError
 from matter_server.common.models import UpdateSource
 
 from .bindings import Sources, read_list, room_target
+from .discovery import (
+    PAIR_ACTIONS,
+    PRODUCT,
+    endpoint_uid,
+    pairing_modes,
+    physical,
+    read_inventory,
+)
 from .releases import CHANGELOG, published_release
 
 DOMAIN = "blu_trv_bridge"
-PRODUCT = "BLU TRV Matter Bridge"
 DEVICE_ERRORS = (
     MatterError,
     MatterClientException,
@@ -30,16 +38,6 @@ DEVICE_ERRORS = (
     OSError,
     ClientError,
 )
-
-
-def physical(attributes, ep):
-    uid = attributes.get(f"{ep}/57/18")
-    return (
-        ep >= 10
-        and isinstance(uid, str)
-        and re.fullmatch("[a-f0-9]{32}", uid)
-        and all(f"{ep}/{c}/65532" in attributes for c in (129, 513))
-    )
 
 
 def scale(value, denominator):
@@ -53,6 +51,8 @@ class Manager:
         self.store = Store(hass, 1, DOMAIN)
         self.ledger = {}
         self.interviewed = {}
+        self.inventories = {}
+        self.discovery_attempted = {}
 
     async def load(self):
         self.ledger = await self.store.async_load() or {}
@@ -95,7 +95,7 @@ class Manager:
         )
 
     def metadata(self, node, ep, fallback):
-        device = self.registry_device(node, ep)
+        device = self.registry_device(node, ep) if ep in node.endpoints else None
         return {
             "name": (device.name_by_user or device.name or fallback)
             if device
@@ -103,6 +103,16 @@ class Manager:
             "area": device.area_id if device else None,
             "device": device.id if device else None,
         }
+
+    @staticmethod
+    def reported(node, attrs, ep, cluster, attribute):
+        path = f"{ep}/{cluster}/{attribute}"
+        endpoint = node.endpoints.get(ep)
+        if path in node.node_data.attributes and endpoint is not None:
+            # Subscriptions update the typed endpoint in matter-python-client.
+            value = endpoint.get_attribute_value(cluster, attribute)
+            return None if value is NullValue else value
+        return attrs.get(path)
 
     def ota_record(self, node):
         key = f"ota/{self.client.server_info.compressed_fabric_id}/{node.node_id}"
@@ -117,6 +127,49 @@ class Manager:
         self.ota_record(node)["imported"] = info
         await self.store.async_save(self.ledger)
         return info
+
+    def inventory(self, node):
+        # Interview replacements invalidate side reads from the previous snapshot.
+        saved = self.inventories.get(node.node_id)
+        if (
+            saved is None
+            or saved[0] is not node.node_data
+            or saved[2] != set(node.endpoints)
+        ):
+            return node.node_data.attributes
+        return {**node.node_data.attributes, **saved[1]}
+
+    @staticmethod
+    def trv_endpoints(node, attrs):
+        parts = attrs.get("1/29/3")
+        candidates = parts if isinstance(parts, list) else node.endpoints
+        return [
+            ep
+            for ep in candidates
+            if (ep in node.endpoints or attrs is not node.node_data.attributes)
+            and physical(attrs, ep)
+        ]
+
+    async def refresh_trvs(self, node, *, interview):
+        if not node.available:
+            raise ValueError("The bridge is offline. Refresh TRVs after it reconnects.")
+        if interview:
+            await self.client.interview_node(node.node_id)
+        data = await read_inventory(self.client, node)
+        self.inventories[node.node_id] = (node.node_data, data, set(node.endpoints))
+
+    async def discover_existing(self):
+        for node in self.client.get_nodes():
+            if not node.available or node.node_data.attributes.get("0/40/3") != PRODUCT:
+                continue
+            if self.discovery_attempted.get(node.node_id) is node.node_data:
+                continue
+            self.discovery_attempted[node.node_id] = node.node_data
+            attrs = node.node_data.attributes
+            found = self.trv_endpoints(node, attrs)
+            if not found or any(not endpoint_uid(attrs, ep) for ep in found):
+                with suppress(*DEVICE_ERRORS):
+                    await self.refresh_trvs(node, interview=False)
 
     def snapshot(self):
         bridges, rooms = [], []
@@ -140,12 +193,11 @@ class Manager:
                         )
                 continue
             children = []
-            for ep in n.endpoints:
-                if not physical(a, ep):
-                    continue
+            a = self.inventory(n)
+            for ep in self.trv_endpoints(n, a):
 
-                def val(c, field, attrs=a, endpoint=ep):
-                    return attrs.get(f"{endpoint}/{c}/{field}")
+                def val(c, field, attrs=a, endpoint=ep, node=n):
+                    return self.reported(node, attrs, endpoint, c, field)
 
                 info = self.metadata(n, ep, val(57, 5) or "Shelly BLU TRV")
                 state = n.available and val(57, 17) is True
@@ -164,7 +216,8 @@ class Manager:
                 children.append(
                     dict(
                         info,
-                        key=f"{n.node_id}/{ep}/{val(57, 18)}",
+                        key=f"{n.node_id}/{ep}/{endpoint_uid(a, ep) or ''}",
+                        identified=bool(endpoint_uid(a, ep)) and ep in n.endpoints,
                         available=state,
                         position=val(129, 6) if state else None,
                         temperature=scale(val(1026, 0), 100) if state else None,
@@ -187,9 +240,10 @@ class Manager:
                     available=n.available,
                     firmware=a.get("0/40/10"),
                     version=a.get("0/40/9"),
-                    ota_state=a.get("0/42/2"),
-                    progress=a.get("0/42/3"),
+                    ota_state=self.reported(n, a, 0, 42, 2),
+                    progress=self.reported(n, a, 0, 42, 3),
                     requested=self.ota_record(n).get("requested"),
+                    pairing_modes=pairing_modes(a.get("1/37/0")),
                     radiators=children,
                 )
             )
@@ -207,20 +261,26 @@ class Manager:
                 return n
         raise ValueError("Bridge no longer belongs to this fabric.")
 
-    def radiator(self, key):
-        bid, endpoint, uid = key.split("/")
+    def trv(self, key):
+        bid, endpoint, uid = key.split("/", 2)
         n = self.bridge(bid)
         ep = int(endpoint)
-        a = n.node_data.attributes
-        if ep not in n.endpoints or not physical(a, ep) or a[f"{ep}/57/18"] != uid:
-            raise ValueError("Radiator enrollment changed. Refresh the panel.")
+        a = self.inventory(n)
+        if (
+            not uid
+            or ep not in n.endpoints
+            or ep not in self.trv_endpoints(n, a)
+            or endpoint_uid(a, ep) != uid
+        ):
+            raise ValueError("TRV enrollment changed. Refresh the panel.")
         return n, ep
 
     async def command(self, action, key, data):
         if action == "snapshot":
+            await self.discover_existing()
             return self.snapshot()
         if action == "releases":
-            node, ep = self.radiator(key)
+            node, ep = self.trv(key)
             async with (
                 asyncio.timeout(12),
                 async_get_clientsession(self.hass).get(CHANGELOG) as response,
@@ -239,9 +299,32 @@ class Manager:
         async with self.lock:
             if action == "interview":
                 n = self.bridge(key)
-                if monotonic() - self.interviewed.get(key, -100) >= 30:
-                    self.interviewed[key] = monotonic()
-                    await self.client.interview_node(n.node_id)
+                now = monotonic()
+                interview = now - self.interviewed.get(key, -100) >= 30
+                if interview:
+                    self.interviewed[key] = now
+                await self.refresh_trvs(n, interview=interview)
+                return
+            if action == "pair":
+                n = self.bridge(key)
+                mode = data.get("mode")
+                if (
+                    not isinstance(mode, str)
+                    or mode not in PAIR_ACTIONS
+                    or not n.available
+                ):
+                    raise ValueError("Choose an online bridge and a pairing mode.")
+                path = "1/37/0"
+                actions = await self.client.read_attribute(n.node_id, path)
+                if mode not in pairing_modes(actions.get(path)):
+                    raise ValueError(
+                        "This S3 firmware does not advertise HA pairing. Update the S3 or use its BOOT button."
+                    )
+                await self.client.send_device_command(
+                    n.node_id,
+                    1,
+                    Actions.Commands.InstantAction(actionID=PAIR_ACTIONS[mode][0]),
+                )
                 return
             if action in {"check", "install"}:
                 n = self.bridge(key)
@@ -280,7 +363,7 @@ class Manager:
                     "version": update.software_version,
                     "name": update.software_version_string,
                 }
-            node, ep = self.radiator(key)
+            node, ep = self.trv(key)
             if action in {"source", "assign"}:
                 if action == "assign":
                     sensor = data["sensor"]
@@ -328,16 +411,16 @@ class Manager:
                     or area
                     and not ar.async_get(self.hass).async_get_area(area)
                 ):
-                    raise ValueError("Choose a radiator name and an existing area.")
+                    raise ValueError("Choose a TRV name and an existing area.")
                 dr.async_get(self.hass).async_update_device(
                     device.id, name_by_user=name, area_id=area
                 )
                 return
             if (
                 not node.available
-                or node.node_data.attributes.get(f"{ep}/57/17") is not True
+                or self.reported(node, self.inventory(node), ep, 57, 17) is not True
             ):
-                raise ValueError("Radiator is unavailable.")
+                raise ValueError("TRV is unavailable.")
             domain = {"position": "valve", "setpoint": "climate"}[action]
             entities = [
                 e.entity_id
@@ -364,9 +447,7 @@ class Manager:
                     or high is None
                     or not low <= value * 100 <= high
                 ):
-                    raise ValueError(
-                        "Setpoint outside the radiator's confirmed limits."
-                    )
+                    raise ValueError("Setpoint outside the TRV's confirmed limits.")
                 # HA climate.set_temperature accepts the installation's display unit.
                 from homeassistant.util.unit_conversion import TemperatureConverter
 

@@ -26,8 +26,8 @@ Qualify the health policy on hardware before relying on rollback.
 
 ## TRV vendor firmware
 
-The bridge reads the installed build ID from the enrolled radiator and publishes
-it as `BridgedDeviceBasicInformation.SoftwareVersionString` on the radiator's
+The bridge reads the installed build ID from the enrolled TRV and publishes
+it as `BridgedDeviceBasicInformation.SoftwareVersionString` on the TRV's
 endpoint. Home Assistant uses this attribute for the child device's firmware field.
 The parent device's firmware field identifies the S3 application.
 [Hardware validation](validation/2026-11-28-installed-firmware.md) · [Home Assistant Matter adapter](https://github.com/home-assistant/core/blob/dev/homeassistant/components/matter/adapter.py)

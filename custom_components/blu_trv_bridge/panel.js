@@ -70,6 +70,7 @@ class BridgePanel extends HTMLElement {
     this.shadowRoot.querySelector("style").textContent = style;
     this.shadowRoot.querySelector("header").append(button("☰", () =>
       this.dispatchEvent(new CustomEvent("hass-toggle-menu", {bubbles:true, composed:true}))), element("h1","BLU TRV Bridge"));
+    this.signature = undefined;
     this.body = this.shadowRoot.querySelector("article");
     this.notice = this.shadowRoot.querySelector("[role=status]");
     this.refresh();
@@ -85,12 +86,12 @@ class BridgePanel extends HTMLElement {
       const data = await this.call("snapshot");
       this.data = data;
       const guide = this.enrolling;
-      if (guide && !guide.interviewed && Date.now() - guide.started > 35000) {
+      if (guide?.started && !guide.interviewed && Date.now() - guide.started > 35000) {
         guide.interviewed = true;
         await this.call("interview", guide.bridge);
       }
       // Update readings without replacing a file picker or a form the user is editing.
-      const signature = JSON.stringify([data.bridges.map(b => [b.key,b.name,b.radiators.map(r => [r.key,r.device,r.name,r.area])]),
+      const signature = JSON.stringify([data.bridges.map(b => [b.key,b.name,b.version,b.pairing_modes,b.radiators.map(r => [r.key,r.device,r.name,r.area,r.identified])]),
         data.sensors.map(s => [s.key,s.name,s.area]),data.areas]);
       if (force || this.signature !== signature || (this.enrolling && !this.editing())) {
         this.signature = signature;
@@ -133,14 +134,16 @@ class BridgePanel extends HTMLElement {
       const box = card(b.name);
       this.body.append(box);
       this.live.set(b.key, element("p"));
-      box.append(this.live.get(b.key), button("Add a radiator", () => {
-        this.enrolling = {bridge:b.key, baseline:new Set(b.radiators.map(r => r.key)), mode:"0", started:Date.now()};
+      box.append(this.live.get(b.key), button("Add a TRV", () => {
+        this.enrolling = {bridge:b.key, baseline:new Set(b.radiators.map(r => r.key)), mode:"0", started:null};
         this.render();
       }));
+      box.append(button("Refresh TRVs", () => this.run(() => this.call("interview",b.key),"TRV list refreshed.")));
+      if (!b.radiators.length) box.append(element("p","No enrolled TRVs are visible. If one is already paired, select Refresh TRVs."));
       if (b.device) box.append(link("HA bridge device", "/config/devices/device/" + b.device));
       if (this.enrolling?.bridge === b.key) this.enroll(box,b);
       this.gatewayUpdate(box,b);
-      for (const r of b.radiators) this.radiator(box,r);
+      for (const r of b.radiators) this.trv(box,r);
     }
     this.readings();
   }
@@ -157,11 +160,11 @@ class BridgePanel extends HTMLElement {
         if (!dl) continue;
         dl.replaceChildren();
         const readings = [["Availability", r.available ? "Reachable" : "Unavailable"],["Valve opening",pretty(r.position,"%")],
-          ["Radiator temperature",pretty(r.temperature," °C")],["Target",pretty(r.setpoint," °C")],["Battery",pretty(r.battery,"%")],
-          ["Regulation",({0:"Valve only",4:"Radiator"})[r.mode] || "Unknown"],
+          ["TRV temperature",pretty(r.temperature," °C")],["Target",pretty(r.setpoint," °C")],["Battery",pretty(r.battery,"%")],
+          ["Regulation",({0:"Valve only",4:"TRV"})[r.mode] || "Unknown"],
           ["Regulator sensor",r.remote == null ? "Unknown" : (r.remote & 1 ? "External" : "Internal")],
           ["Regulator reading",pretty(r.regulator," °C")],["Valve fault",r.fault == null ? "Unknown" : r.fault ? "Problem" : "Clear"],
-          ["Radiator firmware",pretty(r.firmware)],["Last HA report",r.last_report ? new Date(r.last_report).toLocaleTimeString() : "Unknown"]];
+          ["TRV firmware",pretty(r.firmware)],["Last HA report",r.last_report ? new Date(r.last_report).toLocaleTimeString() : "Unknown"]];
         for (const [name,value] of readings) {
           const item = element("div");
           item.append(element("dt",name), element("dd",value)); dl.append(item);
@@ -171,18 +174,35 @@ class BridgePanel extends HTMLElement {
   }
   enroll(box,b) {
     const state = this.enrolling;
-    const wizard = card("Enroll a radiator");
+    const wizard = card("Enroll a TRV");
     box.append(wizard);
-    const mode = field(wizard,"Control mode",select([["0","Valve only"],["4","Radiator regulation"]],state.mode));
+    const mode = field(wizard,"Control mode",select([["0","Valve only"],["4","TRV regulation"]],state.mode));
+    const selected = state.mode === "0" ? "valve_only" : "regulated";
+    const remote = (b.pairing_modes || []).includes(selected) || b.version >= 3;
+    mode.disabled = Boolean(state.started);
     mode.onchange = () => { state.mode = mode.value; this.render(); };
-    wizard.append(element("p","Short-press the radiator button beside its battery cover. When bLE appears, hold the running bridge’s S3 BOOT button for " +
-      (state.mode === "0" ? "2 seconds" : "6 seconds") + ", then release it. Put only this radiator into pairing mode."));
+    if (remote) {
+      wizard.append(element("p","Short-press the pairing button beside the TRV battery cover. When bLE appears, select Start pairing. Put only one TRV in pairing mode."));
+      const start = button("Start pairing", () => this.run(async () => {
+        await this.call("pair",b.key,{mode:selected});
+        state.baseline = new Set(b.radiators.map(r => r.key));
+        state.started = Date.now();
+      },"Pairing requested. Waiting for a bonded TRV to report its mode."));
+      start.disabled = Boolean(state.started) || !b.available;
+      wizard.append(start);
+    } else if (b.version === 2) {
+      wizard.append(element("p","For pairing from HA, update the S3 to 0.3.0. With 0.2.0, short-press the TRV pairing button. When bLE appears, hold S3 BOOT for " +
+        (state.mode === "0" ? "2 seconds" : "6 seconds") + " and release it."));
+      if (!state.started) wizard.append(button("I have pressed BOOT", () => {state.started=Date.now(); this.render();}));
+    } else {
+      wizard.append(element("p","Update the S3 to 0.3.0 to start pairing from Home Assistant."));
+    }
     const candidates = b.radiators.filter(r => !state.baseline.has(r.key) && r.available && r.mode === Number(state.mode));
-    if (!candidates.length) wizard.append(element("p",Date.now()-state.started > 90000 ?
-      "No confirmed new radiator yet. Check for a free slot, repeat the two button presses, then re-interview the HA bridge if needed." :
-      "Waiting for a new radiator to reconnect and report the selected mode…"));
-    else {
-      const candidate = field(wizard,"Confirmed radiator",select(candidates.map(r => [r.key,r.name])));
+    if (state.started && !candidates.length) wizard.append(element("p",Date.now()-state.started > 90000 ?
+      "No confirmed new TRV yet. Select Refresh TRVs. If none was added, check for a free slot, close the guide and try again." :
+      "Waiting for a new TRV to reconnect and report the selected mode…"));
+    else if (state.started && candidates.length) {
+      const candidate = field(wizard,"Confirmed TRV",select(candidates.map(r => [r.key,r.name])));
       wizard.append(button("Name and assign room", () => {
         this.enrolling = null;
         this.expanded.add(candidate.value+"/name");
@@ -192,13 +212,17 @@ class BridgePanel extends HTMLElement {
     wizard.append(button("Refresh bridge devices", () => this.run(() => this.call("interview",b.key),"Bridge interview finished.")));
     wizard.append(button("Close guide", () => { this.enrolling = null; this.render(); }));
   }
-  radiator(box,r) {
+  trv(box,r) {
     const area = this.data.areas[r.area];
     const panel = card(r.name + (area ? " · "+area : ""));
     box.append(panel);
     const dl = element("dl");
     this.live.set(r.key,dl); panel.append(dl);
-    if (r.device) panel.append(link("HA radiator device", "/config/devices/device/" + r.device));
+    if (r.device) panel.append(link("HA TRV device", "/config/devices/device/" + r.device));
+    if (r.identified === false) {
+      panel.append(element("p","The bridge reports this TRV. Select Refresh TRVs to confirm its identity and enable the controls."));
+      return;
+    }
     const heating = this.details(panel,"Heating controls",r.key+"/control");
     for (const [action,label,initial] of [["position","Opening (%)",r.position],["setpoint","Setpoint (°C)",r.setpoint]]) {
       const input = field(heating,label,element("input")); input.type = "number";
@@ -207,16 +231,16 @@ class BridgePanel extends HTMLElement {
       input.value = initial ?? "";
       heating.append(button(action === "position" ? "Set opening" : "Set temperature", () => {
         if (!input.value || !input.reportValidity()) return;
-        this.run(() => this.call(action,r.key,{value:input.valueAsNumber}),"Command sent. The reading updates after radiator confirmation.");
+        this.run(() => this.call(action,r.key,{value:input.valueAsNumber}),"Command sent. The reading updates after TRV confirmation.");
       }));
     }
-    heating.append(button("Close valve", () => this.run(() => this.call("position",r.key,{value:0}),"Close sent. Waiting for radiator readback.")));
+    heating.append(button("Close valve", () => this.run(() => this.call("position",r.key,{value:0}),"Close sent. Waiting for TRV readback.")));
     const naming = this.details(panel,"Name and room",r.key+"/name");
     const name = field(naming,"Name",element("input")); name.value = r.name; name.maxLength=80;
     const room = field(naming,"Room",select([["","No room"],...Object.entries(this.data.areas)], r.area || ""));
-    naming.append(button("Save", () => this.run(() => this.call("name",r.key,{name:name.value,area:room.value}),"Radiator saved.")));
+    naming.append(button("Save", () => this.run(() => this.call("name",r.key,{name:name.value,area:room.value}),"TRV saved.")));
     this.sensor(panel,r);
-    const update = this.details(panel,"Radiator firmware",r.key+"/update");
+    const update = this.details(panel,"TRV firmware",r.key+"/update");
     update.append(button("Check Shelly release notes", () => this.run(async () => {
       this.releases.set(r.key,await this.call("releases",r.key));
     },"Shelly release notes checked.")));
@@ -254,7 +278,7 @@ class BridgePanel extends HTMLElement {
         this.bindings.set(r.key,result.targets);
         pending = result.cleanup_pending;
       }, () => pending ? "Assignment verified. Permission cleanup is pending and will retry automatically." :
-        "Assignment verified. Check the regulator sensor and reading for radiator confirmation.");
+        "Assignment verified. Check the regulator sensor and reading for TRV confirmation.");
     }));
     display();
   }

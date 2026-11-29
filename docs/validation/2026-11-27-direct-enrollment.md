@@ -1,4 +1,4 @@
-# Isolating an installed radiator for direct BLE enrollment
+# Isolating an installed TRV for direct BLE enrollment
 
 One installed BLU TRV on firmware 1.5.0 was enrolled with the experimental
 bridge and the original Shelly gateway. The test used the physical valve on
@@ -25,7 +25,7 @@ This run failed sustained closure.
 
 ## Removing only the selected association
 
-The operator selected a test window for this radiator. The gateway and valve
+The operator selected a test window for this TRV. The gateway and valve
 identities were matched to the private installation record. A local recovery
 snapshot captured all three gateway valve configurations and the selected
 TRV's remote settings, status and schedule list. The live position was 16%,
@@ -35,13 +35,13 @@ disabled. The valve reported no errors, active boost, override or onboard schedu
 The vendor gateway accepted one `BluTrv.Delete` for the verified component.
 Reading the gateway's dynamic component directory afterwards confirmed it
 was absent and both other valve configurations matched the saved values.
-The Shelly gateway continued serving the other radiators. [Vendor component removal](https://shelly-api-docs.shelly.cloud/gen2/Devices/Gen3/ShellyBluGwG3/#blutrvdelete-example)
+The Shelly gateway continued serving the other TRVs. [Vendor component removal](https://shelly-api-docs.shelly.cloud/gen2/Devices/Gen3/ShellyBluGwG3/#blutrvdelete-example)
 
 After removing the association, a new encrypted reconnect from the bridge using
 its existing bond completed in 1,816 ms. The TRV reported 16%, a 4°C target,
 successful calibration, a functions mask of 160 and zero errors. Endpoint 10
 remained reachable. This step verifies independent BLE access with the original
-gateway absent for this radiator.
+gateway absent for this TRV.
 
 ## Renewing the bond after gateway removal
 
@@ -55,7 +55,7 @@ Repair had already dropped the S3's previous key for this peer. Slot 0 retained
 its pending identity, endpoint 10 reported unreachable and the other three
 slots stayed empty. A subsequent stored-key reconnect returned 23
 (`BLE_HS_EAUTHEN`) in 36 ms. The Shelly gateway still listed only the two
-other radiators, with both configurations matching the saved baseline.
+other TRVs, with both configurations matching the saved baseline.
 
 After a second button press, the S3 discovered the selected valve in pairing
 mode and ran `trv_enroll` against the existing pending slot. A separate
@@ -132,9 +132,9 @@ range and multi-valve operation still require hardware tests.
 
 ## Preparing an empty slot for first enrollment
 
-The installed radiator started in verified slot 0, on endpoint 10, at 0%.
+The installed TRV started in verified slot 0, on endpoint 10, at 0%.
 The selected valve was still absent from the vendor gateway and the other two
-radiators' configurations matched their saved values. The S3 application
+TRVs' configurations matched their saved values. The S3 application
 with the USB forget command was built locally and verified after flashing.
 Its SHA-256 was `72060fb28386100849b27ce76476f1692346e7b8ef3de13e85daa70558f2baa3`.
 
@@ -146,7 +146,7 @@ Its SHA-256 was `72060fb28386100849b27ce76476f1692346e7b8ef3de13e85daa70558f2baa
    reattached to Thread. A reconnect against empty slot 0 returned
    `BLE_HS_ENOENT` before a BLE connection.
 
-This removal is local to the bridge and can precede or follow the radiator's
+This removal is local to the bridge and can precede or follow the TRV's
 physical reset. The next enrollment starts with a freshly generated identity.
 
 ## First enrollment after a physical factory reset
@@ -155,7 +155,7 @@ The operator reset the installed TRV once, observed `PG0` on its display and
 opened its BLE pairing window. The S3 confirmed all four physical slots were
 empty and that no physical endpoint was present. USB discovery found the
 valve advertising pairing mode. The test used its previously recorded Bluetooth
-address to select the intended radiator. Enrollment used only the S3 and TRV.
+address to select the intended TRV. Enrollment used only the S3 and TRV.
 
 | Operation | Duration | TRV function mask | Automatic regulation | Target temperature | Valve opening |
 | --- | ---: | ---: | --- | ---: | ---: |
@@ -169,7 +169,7 @@ Each operation completed five reads on a bonded, encrypted connection. Only bit
 zero errors throughout. No position or temperature command was issued. A fresh
 Matter endpoint, 11, reported reachable at 11% on the existing bridge fabrics.
 Endpoint 10 belonged to the forgotten enrollment. A separate check afterwards
-confirmed the Shelly gateway still held only the other two radiator configurations.
+confirmed the Shelly gateway still held only the other two TRV configurations.
 
 After the restart the S3 rejoined Thread and recovered endpoint 11. The operator
 found the new **Shelly BLU TRV 1** valve under the existing HA Matter integration

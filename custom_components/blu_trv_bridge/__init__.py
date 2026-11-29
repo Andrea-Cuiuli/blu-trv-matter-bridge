@@ -21,6 +21,7 @@ ASSETS = "/blu_trv_bridge_assets"
 ACTIONS = (
     "snapshot",
     "interview",
+    "pair",
     "name",
     "position",
     "setpoint",
@@ -107,7 +108,7 @@ async def async_setup_entry(hass, entry):
         "blu-trv-bridge-panel",
         sidebar_title="BLU TRV Bridge",
         sidebar_icon="mdi:radiator",
-        module_url=ASSETS + "/panel.js",
+        module_url=ASSETS + "/panel.js?v=0.2.0",
         require_admin=True,
     )
     return True

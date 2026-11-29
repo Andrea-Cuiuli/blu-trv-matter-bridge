@@ -3,6 +3,7 @@
 
 import asyncio
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
@@ -12,7 +13,8 @@ from homeassistant.components import frontend
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import area_registry as ar
-from matter_server.common.models import UpdateSource
+from matter_server.client.models.node import MatterNode
+from matter_server.common.models import MatterNodeData, UpdateSource
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from custom_components import blu_trv_bridge as integration
@@ -92,10 +94,95 @@ async def test():
             assert len(result["bridges"]) == 1 and len(result["sensors"]) == 1
             (r,) = result["bridges"][0]["radiators"]
             assert (r["position"], r["battery"], r["regulator"]) == (0, 37.5, 19.7)
-            assert manager.radiator(r["key"]) == (bridge, 11)
+            # An existing TRV may have only Descriptor and ordinary reports in the
+            # interview. The two cluster feature maps are not enrollment markers.
+            attrs = bridge.node_data.attributes
+            del attrs["11/129/65532"], attrs["11/513/65532"]
+            attrs["11/29/1"] = [29, 57, 129, 513]
+            assert manager.snapshot()["bridges"][0]["radiators"][0]["key"] == r["key"]
+            # Exercise the real client's typed endpoint subscription. The raw
+            # interview remains at 0% when the live valve has reached 19%.
+            now = datetime.now(UTC)
+            live = MatterNode(MatterNodeData(29, now, now, 1, True, True, dict(attrs)))
+            client.get_nodes.return_value = [live, sensor, unrelated]
+            live.update_attribute("11/129/6", 19)
+            assert manager.snapshot()["bridges"][0]["radiators"][0]["position"] == 19
+            live.update_attribute("11/57/17", False)
+            assert manager.snapshot()["bridges"][0]["radiators"][0]["position"] is None
+            client.get_nodes.return_value = [bridge, sensor, unrelated]
+            # Read an older, partial interview against a live aggregator inventory.
+            sparse = dict(attrs)
+            for path in list(attrs):
+                if path.startswith("11/"):
+                    del attrs[path]
+            manager.discovery_attempted.clear()
+            remote = {
+                "1/29/3": [2, 11],
+                **{p: v for p, v in sparse.items() if p.startswith("11/")},
+            }
+
+            async def read_attrs(node_id, paths):
+                requested = [paths] if isinstance(paths, str) else paths
+                return {path: remote[path] for path in requested if path in remote}
+
+            client.read_attribute = AsyncMock(side_effect=read_attrs)
+            found = await manager.command("snapshot", "", {})
+            assert found["bridges"][0]["radiators"][0]["key"] == r["key"]
+            assert client.read_attribute.await_count == 2
+            await manager.command("snapshot", "", {})
+            assert client.read_attribute.await_count == 2
+            del remote["11/57/18"]
+            await manager.refresh_trvs(bridge, interview=False)
+            (child,) = manager.snapshot()["bridges"][0]["radiators"]
+            assert not child["identified"]
+            try:
+                manager.trv(child["key"])
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Permitted commands without a TRV identity")
+            remote["1/29/3"] = [2]
+            await manager.refresh_trvs(bridge, interview=False)
+            assert manager.snapshot()["bridges"][0]["radiators"] == []
+            attrs.update(sparse)
+            manager.inventories.clear()
+            # Commands are discovered over the wire, scoped to this bridge, and
+            # only sent for one of its actual advertised enrollment actions.
+            client.send_device_command = AsyncMock()
+            actions = [
+                {"0": i, "1": name, "2": 0, "3": 1, "4": 1, "5": 0}
+                for i, name in [
+                    (1, "Pair TRV (valve only)"),
+                    (2, "Pair TRV (regulated)"),
+                ]
+            ]
+            for mode, id_ in [("valve_only", 1), ("regulated", 2)]:
+                remote["1/37/0"] = actions
+                await manager.command("pair", "29", {"mode": mode})
+                bid, endpoint, cmd = client.send_device_command.await_args.args
+                assert (
+                    bid,
+                    endpoint,
+                    cmd.cluster_id,
+                    cmd.command_id,
+                    cmd.actionID,
+                ) == (29, 1, 37, 0, id_)
+            remote["1/37/0"] = [{**actions[0], "1": "Unrelated action"}]
+            for bid, mode in [
+                ("29", "valve_only"),
+                ("29", "invalid"),
+                ("30", "valve_only"),
+            ]:
+                try:
+                    await manager.command("pair", bid, {"mode": mode})
+                except ValueError:
+                    continue
+                raise AssertionError("Accepted an unsupported pairing request")
+            assert client.send_device_command.await_count == 2
+            assert manager.trv(r["key"]) == (bridge, 11)
             for wrong in ("30/11/" + uid, "29/11/" + "a" * 32, "29/2/" + uid):
                 try:
-                    manager.radiator(wrong)
+                    manager.trv(wrong)
                 except ValueError:
                     continue
                 raise AssertionError("Accepted stale or unrelated target")

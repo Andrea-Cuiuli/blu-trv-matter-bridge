@@ -1,4 +1,4 @@
-# Connected BLE signal strength on one radiator
+# Connected BLE signal strength on one TRV
 
 The ESP32-S3 sampled the received signal strength of its active BLE connection
 to an enrolled Shelly BLU TRV running 1.5.0. The bridge checked the encrypted
@@ -29,5 +29,5 @@ Wi-Fi or Thread scan results during network commissioning. Each describes its
 own network. The provisional Proximity Ranging cluster also contains an RSSI
 field within a ranging measurement. This bridge polls the valve using a
 connected GATT link and performs no ranging session. The USB diagnostic
-therefore has no verified standard Matter path to a per-radiator HA entity.
+therefore has no verified standard Matter path to a per-TRV HA entity.
 This remains a full-parity blocker. [Pinned cluster definitions](https://github.com/espressif/connectedhomeip/tree/0998b87db7aeed765852b778e79cb7d2afb1f909/src/app/zap-templates/zcl/data-model/chip)

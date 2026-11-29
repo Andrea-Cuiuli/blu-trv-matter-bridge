@@ -88,7 +88,7 @@ DataModel::ActionReturnStatus PhysicalThermostat::WriteAttribute(const DataModel
         ReturnErrorOnFailure(in.Decode(value));
         return request(value);
     }
-    // Setpoint control never implicitly enables the radiator's regulator. Reject mode/limit changes.
+    // Setpoint control never implicitly enables the TRV's regulator. Reject mode/limit changes.
     return Status::UnsupportedWrite;
 }
 std::optional<DataModel::ActionReturnStatus>
