@@ -225,15 +225,13 @@ static void create_devices(node_t *node) {
     for (size_t d = 0; d < bridge::device_count; ++d) {
         endpoint::bridged_node::config_t bc;
         bc.bridged_device_basic_information.reachable = false;
+        const auto uid = identity.unique_id(d);
+        static_assert(sizeof(bc.bridged_device_basic_information.unique_id) == uid.size());
+        std::memcpy(bc.bridged_device_basic_information.unique_id, uid.data(), uid.size());
         auto *ep = endpoint::bridged_node::create(node, &bc, ENDPOINT_FLAG_NONE, nullptr);
         ESP_ERROR_CHECK(ep && endpoint::get_id(ep) == identity.thermostat_endpoint(d) ? ESP_OK : ESP_FAIL);
         ESP_ERROR_CHECK(endpoint::set_parent_endpoint(ep, aggregator));
         auto *basic = cluster::get(ep, BridgedDeviceBasicInformation::Id);
-        auto uid = identity.unique_id(d);
-        ESP_ERROR_CHECK(cluster::bridged_device_basic_information::attribute::create_unique_id(
-                            basic, uid.data(), std::strlen(uid.data()))
-                            ? ESP_OK
-                            : ESP_FAIL);
         char label[24];
         std::snprintf(label, sizeof(label), "Simulated TRV %u", unsigned(d));
         cluster::bridged_device_basic_information::attribute::create_node_label(basic, label,

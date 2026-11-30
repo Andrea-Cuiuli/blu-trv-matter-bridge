@@ -5,7 +5,7 @@ Thread upstream, BLE downstream**, on the Espressif ESP32-S3 + ESP32-H2 Main Boa
 The prototype includes four simulated TRVs and experimental percentage control for enrolled physical valves. **Full gateway replacement
 remains unvalidated.**
 
-[Install the Home Assistant manager](docs/manager.md) to discover enrolled TRVs and start pairing a new TRV from HA, assign a room sensor, use the valve and climate controls, and manage firmware. The panel and S3 0.3.0 image have local regression coverage. On-board validation of the new management workflows is pending.
+[Install the Home Assistant manager](docs/manager.md) to discover enrolled TRVs and start pairing a new TRV from HA, assign a room sensor, use the valve and climate controls, and manage firmware. S3 0.3.1 fixes the empty Matter identity that prevented an enrolled TRV’s controls from appearing in the manager. [Physical endpoint verification](docs/validation/results.md#s3-031-enrollment-identity)
 
 Home Assistant has set one installed TRV to 20% and closed it through the
 bridge, with both positions confirmed by delayed reads. After a physical factory

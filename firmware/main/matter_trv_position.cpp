@@ -17,6 +17,7 @@
 #include <esp_log.h>
 #include <esp_matter.h>
 #include <esp_matter_client.h>
+#include <esp_matter_mem.h>
 #include <esp_timer.h>
 #include <nvs.h>
 #include <type_traits>
@@ -267,6 +268,26 @@ bool add_physical_sensors(endpoint_t *ep) {
     return ready;
 }
 
+std::array<char, 33> enrollment_uid(const bridge::EnrollmentId &id) {
+    std::array<char, 2 * bridge::EnrollmentId{}.size() + 1> text{};
+    for (size_t i = 0; i < id.size(); ++i)
+        std::snprintf(text.data() + 2 * i, 3, "%02x", unsigned(id[i]));
+    return text;
+}
+
+bool matches_enrollment_uid(uint16_t ep, const std::array<char, 33> &expected) {
+    // Read through the Matter data-model provider, as a controller would.
+    esp_matter_attr_val_t value{};
+    if (attribute::get_val(ep, BridgedDeviceBasicInformation::Id,
+                           BridgedDeviceBasicInformation::Attributes::UniqueID::Id, &value) != ESP_OK ||
+        value.type != ESP_MATTER_VAL_TYPE_CHAR_STRING)
+        return false;
+    const bool matches = value.val.a.b && value.val.a.s == expected.size() - 1 &&
+                         std::memcmp(value.val.a.b, expected.data(), value.val.a.s) == 0;
+    esp_matter_mem_free(value.val.a.b);
+    return matches;
+}
+
 esp_err_t create_endpoint(size_t slot, const bridge::EnrollmentId &id) {
     // Store the SDK-assigned endpoint id together with the physical enrollment
     // identity. A mismatched or damaged record must never alias another valve.
@@ -289,6 +310,11 @@ esp_err_t create_endpoint(size_t slot, const bridge::EnrollmentId &id) {
     auto *node = node::get();
     endpoint::bridged_node::config_t bc;
     bc.bridged_device_basic_information.reachable = false;
+    // The SDK creates UniqueID inside both create and resume. A later
+    // create_unique_id call returns the existing attribute without changing it.
+    const auto uid = enrollment_uid(id);
+    static_assert(sizeof(bc.bridged_device_basic_information.unique_id) == uid.size());
+    std::memcpy(bc.bridged_device_basic_information.unique_id, uid.data(), uid.size());
     auto *ep = first ? endpoint::bridged_node::create(node, &bc, ENDPOINT_FLAG_NONE, nullptr)
                      : endpoint::bridged_node::resume(node, &bc, ENDPOINT_FLAG_NONE, saved, nullptr);
     if (!ep)
@@ -301,13 +327,9 @@ esp_err_t create_endpoint(size_t slot, const bridge::EnrollmentId &id) {
     cluster::valve_configuration_and_control::feature::level::config_t level;
     char label[24];
     std::snprintf(label, sizeof(label), "Shelly BLU TRV %u", unsigned(slot + 1));
-    char uid[33];
-    for (size_t i = 0; i < id.size(); ++i)
-        std::snprintf(uid + 2 * i, 3, "%02x", unsigned(id[i]));
     auto *basic = cluster::get(ep, BridgedDeviceBasicInformation::Id);
     bool ready =
         number >= 10 && basic &&
-        cluster::bridged_device_basic_information::attribute::create_unique_id(basic, uid, 32) &&
         cluster::bridged_device_basic_information::attribute::create_node_label(basic, label,
                                                                                 std::strlen(label)) &&
         endpoint::water_valve::add(ep, &vc) == ESP_OK && add_trv_valve_fault(cluster::get(ep, Valve::Id)) &&
@@ -343,7 +365,7 @@ esp_err_t create_endpoint(size_t slot, const bridge::EnrollmentId &id) {
     devices[slot].identity = id;
     devices[slot].ep = number;
     err = endpoint::enable(ep);
-    if (err != ESP_OK || !all_registered(slot)) {
+    if (err != ESP_OK || !all_registered(slot) || !matches_enrollment_uid(number, uid)) {
         endpoint::destroy(node, ep);
         devices[slot] = {};
         return ESP_FAIL;
@@ -592,13 +614,15 @@ void show_trv_positions(uint64_t now) {
         const auto feed = get_feed(i);
         if (d.ep != chip::kInvalidEndpointId) {
             std::printf("Physical TRV slot=%u endpoint=%u reachable=%u confirmed_position=%d age_ms=%lld "
-                        "blocked_commands=%lu matter_completed=%lu last_result=%d reachability_losses=%lu\n",
+                        "blocked_commands=%lu matter_completed=%lu last_result=%d reachability_losses=%lu "
+                        "identity_verified=%u\n",
                         unsigned(i), unsigned(d.ep), unsigned(d.reachable),
                         d.reachable && d.last_level ? int(*d.last_level) : -1,
                         d.last_publish ? static_cast<long long>(now - d.last_publish) : -1LL,
                         static_cast<unsigned long>(d.blocked_commands),
                         static_cast<unsigned long>(feed.completions), feed.last_result,
-                        static_cast<unsigned long>(d.reachability_losses));
+                        static_cast<unsigned long>(d.reachability_losses),
+                        unsigned(matches_enrollment_uid(d.ep, enrollment_uid(d.identity))));
             if (d.reachable && feed.climate && now >= feed.climate_ms && now - feed.climate_ms < stale_ms)
                 std::printf(
                     "Physical thermostat slot=%u endpoint=%u target_centi_c=%d regulator=%u min=%d max=%d\n",

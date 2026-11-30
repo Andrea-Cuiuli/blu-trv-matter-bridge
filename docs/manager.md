@@ -19,6 +19,8 @@ HA Core 2026.11.3, its Matter Python client 1.5.5 and the JavaScript Matter Serv
 
 Open the commissioned bridge card. **Open bridge device** takes you to the bridge’s device page in Home Assistant. The manager lists physical TRVs automatically, including unavailable ones. If a TRV you previously enrolled is missing, choose **Refresh TRVs**. This re-interviews the bridge and reads its endpoint lists and TRV identities over Matter. An endpoint with incomplete identity information can appear with read-only readings until its identity is confirmed. Existing enrollments, bonds and settings survive this refresh.
 
+If S3 **0.3.0** shows a reachable TRV with a position and the message **confirm its identity**, that firmware created the Matter UniqueID attribute with an empty value. Install S3 **0.3.1** or later and choose **Refresh TRVs** once. The corrected firmware uses the TRV's existing enrollment ID. You can use manager 0.3.0 with the fixed S3. Manager 0.3.1 also explains this condition on the card. [Board verification](validation/results.md#s3-031-enrollment-identity)
+
 ## Add a TRV
 
 1. Open **Add a TRV** on the intended bridge and choose **Valve only** or **TRV regulation**.
@@ -63,7 +65,7 @@ From the repository root, build the S3 OTA image locally:
 ./tools/dev.sh python3 tools/build_ota.py
 ```
 
-The 0.3.0 build produces `firmware/build/blu-trv-bridge-s3-0.3.0.ota` with Matter software version 3. Use an image with a higher software version than the installed firmware.
+The 0.3.1 build produces `firmware/build/blu-trv-bridge-s3-0.3.1.ota` with Matter software version 4. Use an image with a higher software version than the installed firmware.
 
 ## Validation
 
@@ -71,7 +73,7 @@ The regression suite covers fresh sensor and permission reads, unrelated entries
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_*.py'
-python tests/manager/runtime.py firmware/build/blu-trv-bridge-s3-0.3.0.ota
+python tests/manager/runtime.py firmware/build/blu-trv-bridge-s3-0.3.1.ota
 python tests/manager/panel.py
 ```
 

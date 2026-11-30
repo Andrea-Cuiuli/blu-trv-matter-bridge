@@ -185,6 +185,16 @@ On 2026-11-30 the runtime test loaded manager 0.3.0 and HA Core 2026.11.3's buil
 
 The test exercises BT configuration and its adapter. The installed BT control loop, physical BLE response and boiler behavior during this migration still need a joint field test. Earlier physical opening and Close tests used the native Matter valve. [Test source](../../tests/manager/shelly_compatibility.py) · [Installation steps](../manager.md#use-better-thermostat-200)
 
+## S3 0.3.1 enrollment identity
+
+On November 30 the installed manager 0.3.0 showed a reachable, valve-only TRV at 19% but kept its controls hidden after a refresh. ESP-Matter 1.6.1 creates the Bridged Device Basic Information UniqueID from the bridged-node configuration. S3 0.3.0 left the configuration empty and tried to create the attribute a second time. The SDK returns the existing attribute without replacing its value. An earlier boot log recorded the duplicate creation of attribute 0x0012 on cluster 0x0039.
+
+S3 0.3.1 supplies the persisted identity before creating or resuming the endpoint. It reads the physical endpoint's UniqueID through the Matter data-model provider and checks all 32 bytes against the enrollment before making the endpoint available for control. USB `diag` can repeat that comparison using `identity_verified` without printing the ID.
+
+Before updating, USB2 reported endpoint 11 reachable at 19%. The active 0.3.0 application was backed up, the 0.3.1 image written to the same application partition and its bytes verified. After restart, the board rejoined as a Thread router, recovered its bond and reported the same endpoint at 19% with automatic regulation disabled. The Matter identity matched its stored enrollment. No position command was issued during this test.
+
+After one **Refresh TRVs** in the installed manager 0.3.0, the operator confirmed that **Connect to Shelly integration** was available. After connecting, the operator confirmed that the built-in Shelly integration’s **Valve position** and the Matter TRV’s **Valve opening** both showed 19%. The mobile Chromium regression covers the missing-identity message, the absence of write controls while identification is incomplete, and the connect button after the enrollment is identified. [Firmware initialization](../../firmware/main/matter_trv_position.cpp) · [Manager instructions](../manager.md#find-an-existing-trv)
+
 ## Pending evidence and release gates
 
 The [current board report](2026-11-24-board-bringup.md) establishes Thread attachment

@@ -56,6 +56,7 @@ with sync_playwright() as playwright:
         if(action==='install') b.requested = {version:2,name:'0.2.0'};
       },fetchWithAuth:async()=>({ok:true})};
       window.showExisting=yes=>{b.radiators=yes?[r]:[];return panel.refresh(true);};
+      window.identify=yes=>{r.identified=yes;r.key=yes?'29/11/one':'29/11/';return panel.refresh(true);};
       window.discover=()=>{b.radiators.push({...r,key:'29/12/two',name:'New TRV',mode:4});return panel.refresh(true)};
       document.body.append(panel);
     }""",
@@ -70,6 +71,19 @@ with sync_playwright() as playwright:
         "calls.some(x=>x[0]==='interview'&&x[1]==='29')&&!calls.some(x=>x[0]==='pair')"
     )
     page.evaluate("showExisting(true)")
+    page.evaluate("identify(false)")
+    expect(
+        page.get_by_text("Update the bridge S3 to 0.3.1", exact=False)
+    ).to_be_visible()
+    page.get_by_text("Shelly compatibility", exact=True).click()
+    expect(
+        page.get_by_text("A confirmed Matter enrollment identity", exact=False)
+    ).to_be_visible()
+    expect(
+        page.get_by_role("button", name="Connect to Shelly integration")
+    ).to_have_count(0)
+    expect(page.get_by_text("Heating controls", exact=True)).to_have_count(0)
+    page.evaluate("identify(true)")
     page.evaluate("() => {panel.remove(); document.body.append(panel)}")
     expect(page.get_by_role("heading", name="TRV", exact=True)).to_be_visible()
     expect(

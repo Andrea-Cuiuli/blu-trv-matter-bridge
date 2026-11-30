@@ -143,7 +143,7 @@ class BridgePanel extends HTMLElement {
       if (b.device) box.append(link("Open bridge device", "/config/devices/device/" + b.device));
       if (this.enrolling?.bridge === b.key) this.enroll(box,b);
       this.gatewayUpdate(box,b);
-      for (const r of b.radiators) this.trv(box,r);
+      for (const r of b.radiators) this.trv(box,b,r);
     }
     this.readings();
   }
@@ -212,7 +212,7 @@ class BridgePanel extends HTMLElement {
     wizard.append(button("Refresh bridge devices", () => this.run(() => this.call("interview",b.key),"Bridge interview finished.")));
     wizard.append(button("Close guide", () => { this.enrolling = null; this.render(); }));
   }
-  trv(box,r) {
+  trv(box,b,r) {
     const area = this.data.areas[r.area];
     const panel = card(r.name + (area ? " · "+area : ""));
     box.append(panel);
@@ -220,7 +220,10 @@ class BridgePanel extends HTMLElement {
     this.live.set(r.key,dl); panel.append(dl);
     if (r.device) panel.append(link("Open TRV device", "/config/devices/device/" + r.device));
     if (r.identified === false) {
-      panel.append(element("p","The bridge reports this TRV. Select Refresh TRVs to confirm its identity and enable the controls."));
+      panel.append(element("p",b.version === 3 ?
+        "S3 firmware 0.3.0 can report an empty TRV identity. Update the bridge S3 to 0.3.1 or later, then select Refresh TRVs to enable the controls." :
+        "The bridge reports this TRV. Select Refresh TRVs to confirm its identity and enable the controls."));
+      this.shelly(panel,r);
       return;
     }
     const heating = this.details(panel,"Heating controls",r.key+"/control");
@@ -240,7 +243,23 @@ class BridgePanel extends HTMLElement {
     const room = field(naming,"Room",select([["","No room"],...Object.entries(this.data.areas)], r.area || ""));
     naming.append(button("Save", () => this.run(() => this.call("name",r.key,{name:name.value,area:room.value}),"TRV saved.")));
     this.sensor(panel,r);
+    this.shelly(panel,r);
+    const update = this.details(panel,"TRV firmware",r.key+"/update");
+    update.append(button("Check Shelly release notes", () => this.run(async () => {
+      this.releases.set(r.key,await this.call("releases",r.key));
+    },"Shelly release notes checked.")));
+    const release = this.releases.get(r.key);
+    if (release) update.append(element("p","Latest documented TRV release: "+release.published+
+      (release.newer === true ? " · Newer than installed" : release.newer === false ? " · Installed release is current or newer" : " · Installed version unknown")));
+    update.append(element("p","Check available versions and install from a phone within Bluetooth range using Shelly BLE Debug. The app shows transfer progress. The bridge reads the running build again on its hourly firmware check."),
+      link("Open Shelly’s update guide and app downloads",vendorUpdate));
+  }
+  shelly(panel,r) {
     const compatibility = this.details(panel,"Shelly compatibility",r.key+"/shelly");
+    if (r.identified === false) {
+      compatibility.append(element("p","A confirmed Matter enrollment identity is required to connect this TRV."));
+      return;
+    }
     if (r.shelly_device) compatibility.append(link("Open Shelly TRV device","/config/devices/device/"+r.shelly_device));
     if (r.shelly_port) {
       compatibility.append(element("p","In Better Thermostat, select the climate device ending in (Shelly compatibility) and use your valve-position controller. Local Shelly address: 127.0.0.1, port "+r.shelly_port+"."),
@@ -253,15 +272,6 @@ class BridgePanel extends HTMLElement {
       enable.disabled = !r.valve_only_ready;
       compatibility.append(element("p","Create a valve-only climate and opening number for stock Better Thermostat. The TRV must be reachable in valve-only mode."),enable);
     }
-    const update = this.details(panel,"TRV firmware",r.key+"/update");
-    update.append(button("Check Shelly release notes", () => this.run(async () => {
-      this.releases.set(r.key,await this.call("releases",r.key));
-    },"Shelly release notes checked.")));
-    const release = this.releases.get(r.key);
-    if (release) update.append(element("p","Latest documented TRV release: "+release.published+
-      (release.newer === true ? " · Newer than installed" : release.newer === false ? " · Installed release is current or newer" : " · Installed version unknown")));
-    update.append(element("p","Check available versions and install from a phone within Bluetooth range using Shelly BLE Debug. The app shows transfer progress. The bridge reads the running build again on its hourly firmware check."),
-      link("Open Shelly’s update guide and app downloads",vendorUpdate));
   }
   sensor(panel,r) {
     const controls = this.details(panel,"Regulator room sensor",r.key+"/source", () => {
