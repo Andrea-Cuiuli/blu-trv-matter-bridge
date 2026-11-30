@@ -31,6 +31,11 @@ async def test():
         hass.data[frontend.DATA_PANELS] = {}
         hass.http = Mock()
         hass.http.async_register_static_paths = AsyncMock()
+        hass.config_entries = NS(
+            async_entries=lambda *_: [],
+            async_forward_entry_setups=AsyncMock(),
+            async_unload_platforms=AsyncMock(return_value=True),
+        )
         await integration.async_setup(hass, {})
         ws, schema = hass.data["websocket_api"]["blu_trv_bridge/manage"]
         entry = Mock()

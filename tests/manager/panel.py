@@ -38,7 +38,7 @@ with sync_playwright() as playwright:
     page.evaluate(
         """(panelName) => {
       const s = {key:'27/1', name:'Room sensor', ep:1, temperature:19.2, available:true};
-      const r = {key:'29/11/one',device:'trv-id',name:'TRV',mode:0,position:0,available:true,battery:37};
+      const r = {key:'29/11/one',device:'trv-id',name:'TRV',mode:0,position:0,available:true,valve_only_ready:true,battery:37};
       const b = {key:'29',name:'My bridge',device:'abc',version:3,pairing_modes:['valve_only','regulated'],firmware:'0.1.0',available:true,radiators:[r]};
       const data = {bridges:[b],sensors:[s],areas:{bath:'Bathroom'}};
       const panel = document.createElement(panelName); window.panel=panel;
@@ -50,6 +50,8 @@ with sync_playwright() as playwright:
         if(action==='source') return source;
         if(action==='assign') {source=args.sensor?[args.sensor]:[];return {targets:source,cleanup_pending:false};}
         if(action==='name') Object.assign(r,{name:args.name,area:args.area});
+        if(action==='shelly_connect') Object.assign(r,{shelly_port:30200,shelly_device:"stock-shelly-device"});
+        if(action==='shelly_disconnect') Object.assign(r,{shelly_port:null,shelly_device:null});
         if(action==='check') return {version:2,name:'0.2.0'};
         if(action==='install') b.requested = {version:2,name:'0.2.0'};
       },fetchWithAuth:async()=>({ok:true})};
@@ -80,6 +82,15 @@ with sync_playwright() as playwright:
     page.get_by_label("Opening (%)").fill("20")
     page.get_by_role("button", name="Set opening").click()
     assert page.evaluate("calls.some(x=>x[0]==='position'&&x[2].value===20)")
+    page.get_by_text("Shelly compatibility", exact=True).click()
+    page.get_by_role("button", name="Connect to Shelly integration").click()
+    expect(page.get_by_role("link", name="Open Shelly TRV device")).to_have_attribute(
+        "href", "/config/devices/device/stock-shelly-device"
+    )
+    page.get_by_role("button", name="Stop Shelly compatibility").click()
+    expect(
+        page.get_by_role("button", name="Connect to Shelly integration")
+    ).to_be_visible()
     page.get_by_text("Regulator room sensor", exact=True).click()
     page.get_by_label("Temperature source").select_option("27/1")
     page.get_by_text("Apply source", exact=True).click()

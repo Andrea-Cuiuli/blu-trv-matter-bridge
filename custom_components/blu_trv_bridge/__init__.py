@@ -10,9 +10,11 @@ from aiohttp import web
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.components.http.const import KEY_HASS, KEY_HASS_USER
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.loader import async_get_integration
 
+from .compatibility import Compatibility
 from .manager import DEVICE_ERRORS, DOMAIN, Manager
 from .ota import MAX_IMAGE
 
@@ -31,6 +33,8 @@ ACTIONS = (
     "releases",
     "check",
     "install",
+    "shelly_connect",
+    "shelly_disconnect",
 )
 
 
@@ -100,6 +104,16 @@ async def async_setup_entry(hass, entry):
     manager = Manager(hass)
     await manager.load()
     hass.data[DOMAIN] = manager
+    manager.compatibility = Compatibility(manager)
+    await manager.compatibility.start()
+
+    async def shutdown(_event):
+        await manager.compatibility.stop()
+
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, shutdown)
+    )
+    await hass.config_entries.async_forward_entry_setups(entry, [Platform.NUMBER])
     entry.async_on_unload(
         async_track_time_interval(hass, manager.retry_cleanup, timedelta(minutes=10))
     )
@@ -119,6 +133,9 @@ async def async_setup_entry(hass, entry):
 
 
 async def async_unload_entry(hass, entry):
+    if not await hass.config_entries.async_unload_platforms(entry, [Platform.NUMBER]):
+        return False
+    await hass.data[DOMAIN].compatibility.stop()
     frontend.async_remove_panel(hass, ROUTE)
     hass.data.pop(DOMAIN, None)
     return True

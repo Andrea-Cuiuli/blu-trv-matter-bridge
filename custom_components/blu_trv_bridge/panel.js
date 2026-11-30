@@ -91,7 +91,7 @@ class BridgePanel extends HTMLElement {
         await this.call("interview", guide.bridge);
       }
       // Update readings without replacing a file picker or a form the user is editing.
-      const signature = JSON.stringify([data.bridges.map(b => [b.key,b.name,b.version,b.pairing_modes,b.radiators.map(r => [r.key,r.device,r.name,r.area,r.identified])]),
+      const signature = JSON.stringify([data.bridges.map(b => [b.key,b.name,b.version,b.pairing_modes,b.radiators.map(r => [r.key,r.device,r.name,r.area,r.identified,r.shelly_port,r.shelly_device,r.valve_only_ready,r.mode,r.available])]),
         data.sensors.map(s => [s.key,s.name,s.area]),data.areas]);
       if (force || this.signature !== signature || (this.enrolling && !this.editing())) {
         this.signature = signature;
@@ -240,6 +240,19 @@ class BridgePanel extends HTMLElement {
     const room = field(naming,"Room",select([["","No room"],...Object.entries(this.data.areas)], r.area || ""));
     naming.append(button("Save", () => this.run(() => this.call("name",r.key,{name:name.value,area:room.value}),"TRV saved.")));
     this.sensor(panel,r);
+    const compatibility = this.details(panel,"Shelly compatibility",r.key+"/shelly");
+    if (r.shelly_device) compatibility.append(link("Open Shelly TRV device","/config/devices/device/"+r.shelly_device));
+    if (r.shelly_port) {
+      compatibility.append(element("p","In Better Thermostat, select the climate device ending in (Shelly compatibility) and use your valve-position controller. Local Shelly address: 127.0.0.1, port "+r.shelly_port+"."),
+        button("Stop Shelly compatibility",()=>this.run(()=>this.call("shelly_disconnect",r.key),
+          "Compatibility stopped. You can remove its entry from the Shelly integration.")));
+    }
+    if (!r.shelly_device) {
+      const enable = button("Connect to Shelly integration",()=>this.run(()=>this.call("shelly_connect",r.key),
+        "Shelly setup completed. Select its climate entity in Better Thermostat."));
+      enable.disabled = !r.valve_only_ready;
+      compatibility.append(element("p","Create a valve-only climate and opening number for stock Better Thermostat. The TRV must be reachable in valve-only mode."),enable);
+    }
     const update = this.details(panel,"TRV firmware",r.key+"/update");
     update.append(button("Check Shelly release notes", () => this.run(async () => {
       this.releases.set(r.key,await this.call("releases",r.key));

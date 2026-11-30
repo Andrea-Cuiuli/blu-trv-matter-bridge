@@ -37,6 +37,19 @@ Open **Regulator room sensor**, select a sensor by name and area, then select **
 
 On each TRV card, the opening, setpoint, temperatures, battery, regulator mode and general fault reflect the last available Matter report. **Last HA report** timestamps an HA entity update. USB diagnostics include the downstream BLE sample age. **Heating controls** calls the native HA valve and climate services on that enrolled device. **Open TRV device** takes you to that TRV’s Home Assistant device page, where you can find its entities, history and automations. A submitted command is confirmed when the TRV reports its new value.
 
+### Use a percentage number
+
+Open **Open TRV device** and find **Valve opening**. The manager adds this number automatically for each identified physical TRV. Automations can call `number.set_value` with a whole percentage from 0 to 100. Zero sends Matter Close. Its state follows the reported opening. It becomes unavailable if confirmed position is unknown, the TRV is unreachable, or its own temperature regulator is enabled. Fresh enrollment creates a new identity.
+
+### Use Better Thermostat 2.0.0
+
+1. On the TRV card, expand **Shelly compatibility → Connect to Shelly integration**. The TRV must be reachable in valve-only mode with a confirmed position. If these readings are missing, choose **Refresh TRVs** on the bridge card.
+2. Select **Open Shelly TRV device**. HA's built-in Shelly integration creates a climate entity and a **Valve position** number on the device named **(Shelly compatibility)**. Compare the number with **Valve opening** and the native valve's `current_position` under **Open TRV device**.
+3. In Better Thermostat, configure this room to use the **(Shelly compatibility)** climate as its controlled TRV. BT selects its stock Shelly adapter and detects valve-only control. In its advanced settings keep your existing controller that produces a valve position, such as PID, MPC or TPI. Keep the room sensor, heating rules and boiler lease for that room. Transfer control from the old climate when ready. Existing automations that target a vendor entity ID need their target changed once.
+4. For a field test, observe a BT-requested opening and closure on both device pages. Record the requested opening, confirmed position, closure and availability. Other rooms can continue using the original gateway.
+
+The manager runs the Shelly API on `127.0.0.1` inside Home Assistant Core. It saves a separate port and identity for each enrollment. Closing the panel has no effect on operation. **Stop Shelly compatibility** closes the local endpoint. To remove its HA entities too, delete the matching **compatibility gateway** entry from the Shelly integration. Use the Matter device and manager for setpoints, room-sensor assignment and firmware. The compatibility API implements the valve-position write used by BT. Stock Shelly may also display generic firmware or external-temperature controls which this endpoint cannot operate.
+
 ## Update firmware
 
 - **Bridge S3.** Build the project image below or obtain a trusted project release. Under **Bridge firmware**, import the `.ota` file, check the available update, review its version and confirm installation. Import checks the Matter header, VID/PID, version bounds, S3 application identity, software string, partition size and SHA-256. The checksum detects corruption. Verify the release's provenance before import. The panel retains the requested version across HA restart and compares it with the running build after the bridge returns. Progress depends on the requestor's reports. Matter Server needs a writable OTA provider directory and custom-image support. [Matter Server import](https://github.com/matter-js/matterjs-server/blob/v1.5.5/README.md#importing-custom-ota-firmware-files)
@@ -60,6 +73,12 @@ The regression suite covers fresh sensor and permission reads, unrelated entries
 python3 -m unittest discover -s tests -p 'test_*.py'
 python tests/manager/runtime.py firmware/build/blu-trv-bridge-s3-0.3.0.ota
 python tests/manager/panel.py
+```
+
+To reproduce the stock Shelly and BT test, use the same HA environment with the requirements listed by HA Core's built-in Shelly integration and BT 2.0.0 (including NumPy) installed. Extract BT's source tag into a separate directory. From the bridge repository, pass the directory containing BT's `custom_components/` on the Python path. The test starts a temporary HA instance on loopback and supplies two simulated Matter TRVs.
+
+```sh
+PYTHONPATH="/path/to/better_thermostat-2.0.0:." python tests/manager/shelly_compatibility.py
 ```
 
 The next installation checks are HA-triggered enrollment on a spare or deliberately isolated TRV, persistent IKEA sensor assignment and removal, and S3 OTA installation and rollback with the same bonded identities. Run the four-TRV and 14-day pilot after the one-TRV checks. [Hardware validation results](validation/results.md)

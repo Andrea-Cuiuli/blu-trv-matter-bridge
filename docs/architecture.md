@@ -38,6 +38,12 @@ The manager assigns room sensors using standard Binding and endpoint-scoped CASE
 
 The S3 update path uses the Matter Server image store and the bridge's root OTA Requestor. The TRV update path checks vendor release notes and opens the manufacturer's BLE updater. [Update and field validation boundaries](updates.md)
 
+### Home Assistant Shelly compatibility
+
+Manager 0.3.0 adds a percentage number to each identified Matter TRV device. For software that selects HA's Shelly integration, the administrator can also connect a local Shelly Gen3 RPC endpoint for an enrolled TRV. HA Core's stock Shelly integration opens a WebSocket to that endpoint and creates its own BLU TRV climate and valve-position number. Better Thermostat 2.0.0 selects its adapter from the climate entity's integration and device model. Both numbers use the same Matter valve service and confirmed opening.
+
+Each listener binds to IPv4 loopback within HA Core. It uses locally generated gateway and TRV identifiers derived from the fabric, node, endpoint and enrollment identity. The manager saves the listening port in HA storage. The native integration receives local discovery data when the user connects the TRV. RPC supports gateway identification, component configuration/status, status notifications and `BluTRV.Call` for `Trv.SetPosition`. When a TRV loses its confirmed position or leaves valve-only mode, its listener drops active connections and the HA Shelly entities become unavailable. Other enrollments use separate listeners. Calls from processes on HA Core's loopback interface are trusted. The interface rejects browser origins and checks the HTTP Host. The S3 continues to communicate using standard Matter over Thread and bonded BLE.
+
 ### Firmware layers
 
 | Layer | Current implementation | Extension contract |

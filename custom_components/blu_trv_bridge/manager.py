@@ -53,6 +53,7 @@ class Manager:
         self.interviewed = {}
         self.inventories = {}
         self.discovery_attempted = {}
+        self.compatibility = None
 
     async def load(self):
         self.ledger = await self.store.async_load() or {}
@@ -113,6 +114,30 @@ class Manager:
             value = endpoint.get_attribute_value(cluster, attribute)
             return None if value is NullValue else value
         return attrs.get(path)
+
+    def valve_only_ready(self, node, ep, uid):
+        """Require live subscriptions for writes, including after a partial interview."""
+        endpoint = node.endpoints.get(ep)
+        if (
+            not self.client.connection.connected
+            or not node.available
+            or endpoint is None
+        ):
+            return False
+        if any(
+            f"{ep}/{path}" not in node.node_data.attributes
+            for path in ("57/17", "129/6", "513/28")
+        ):
+            return False
+        opening = endpoint.get_attribute_value(129, 6)
+        return (
+            endpoint.get_attribute_value(57, 17) is True
+            and endpoint.get_attribute_value(513, 28) == 0
+            and type(opening) is int
+            and 0 <= opening <= 100
+            and uid is not None
+            and self.reported(node, self.inventory(node), ep, 57, 18) == uid
+        )
 
     def ota_record(self, node):
         key = f"ota/{self.client.server_info.compressed_fabric_id}/{node.node_id}"
@@ -219,6 +244,9 @@ class Manager:
                         key=f"{n.node_id}/{ep}/{endpoint_uid(a, ep) or ''}",
                         identified=bool(endpoint_uid(a, ep)) and ep in n.endpoints,
                         available=state,
+                        valve_only_ready=self.valve_only_ready(
+                            n, ep, endpoint_uid(a, ep)
+                        ),
                         position=val(129, 6) if state else None,
                         temperature=scale(val(1026, 0), 100) if state else None,
                         battery=scale(val(47, 12), 2) if state else None,
@@ -275,10 +303,19 @@ class Manager:
             raise ValueError("TRV enrollment changed. Refresh the panel.")
         return n, ep
 
-    async def command(self, action, key, data):
+    async def command(self, action, key, data, *, valve_only_fabric=None):
         if action == "snapshot":
             await self.discover_existing()
-            return self.snapshot()
+            snapshot = self.snapshot()
+            if self.compatibility:
+                for bridge in snapshot["bridges"]:
+                    for row in bridge["radiators"]:
+                        self.compatibility.describe(row)
+            return snapshot
+        if action == "shelly_connect":
+            return await self.compatibility.connect(key)
+        if action == "shelly_disconnect":
+            return await self.compatibility.disconnect(key)
         if action == "releases":
             node, ep = self.trv(key)
             async with (
@@ -364,6 +401,15 @@ class Manager:
                     "name": update.software_version_string,
                 }
             node, ep = self.trv(key)
+            if valve_only_fabric is not None:
+                if str(
+                    self.client.server_info.compressed_fabric_id
+                ) != valve_only_fabric or not self.valve_only_ready(
+                    node, ep, key.split("/", 2)[2]
+                ):
+                    raise ValueError(
+                        "Valve-only mode and confirmed opening required on the original fabric."
+                    )
             if action in {"source", "assign"}:
                 if action == "assign":
                     sensor = data["sensor"]

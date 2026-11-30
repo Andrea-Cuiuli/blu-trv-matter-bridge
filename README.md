@@ -47,6 +47,7 @@ Simulator input bounds are protocol validation, not a heating algorithm.
 | Physical measured temperature | Temperature Measurement | Read-only sensor on the enrolled valve endpoint | [The bridge published 20.5°C with a separate 20.0°C setpoint. HA discovered the temperature sensor after a bridge re-interview](docs/validation/2026-11-27-physical-sensors.md) |
 | External room-temperature input | Temperature Measurement client and Binding on the physical thermostat | Reads a Matter sensor, forwards tenths of a degree over BLE and schedules restoration on expiry | [An IKEA sensor supplied 20.36°C. One TRV confirmed 20.4°C and the subsequent return to internal sensing on independent reconnects. Persistent binding and failure recovery remain open](docs/validation/2026-11-29-external-temperature.md) |
 | Valve percentage and feedback | Valve Configuration and Control, Level feature | Simulator + native Matter delegate + child valve endpoint | Fault tests; four HA valves discovered; HA command and confirmed 60% feedback; conformance pending |
+| HA percentage number and stock Better Thermostat 2.0.0 | Manager **Valve opening** number, optional HA-local Shelly API | Built-in Shelly integration creates the climate and valve-position number BT expects | [Stock HA and BT adapter passed opening, closure and readback with simulated Matter reports. Installed BT heating cycle pending](docs/validation/results.md#stock-better-thermostat-200-and-ha-valve-opening-numbers) |
 | Physical valve position | Valve Configuration and Control, CurrentLevel and CurrentState | Standard Open/Close on a separately identified Matter endpoint, with bonded GATT preflight and readback | [HA set 20% and closed one isolated TRV. Immediate and delayed reads confirmed each position](docs/validation/2026-11-27-direct-enrollment.md#home-assistant-movement-after-direct-enrollment) |
 | Battery | Power Source | Enrolled TRV's battery percentage and device-reported low-battery alert | [HA displayed 37% and Normal on one TRV. A physical low-battery alert remains untested](docs/validation/2026-11-28-battery-health.md) |
 | Identity, availability | Bridged Device Basic Information | Stable slots + separate NVS identity | Host identity tests and S3 restart checks passed. [After a TRV battery interruption HA showed unavailable and the same endpoint recovered. The valve retained its bond and regulator setting but returned at 100% open with a 4.0°C target](docs/validation/2026-11-28-battery-interruption.md). Fabric-change and OTA persistence remain open |
@@ -95,7 +96,7 @@ must be reviewed together when upgrading.
 
 - [Architecture and decisions](docs/architecture.md), [hardware and commissioning](docs/commissioning.md)
 - [BLE operations](docs/ble-protocol.md), [capability matrix and release blockers](docs/matter-mapping.md)
-- [Home Assistant migration and Better Thermostat proposal](docs/home-assistant.md)
+- [Home Assistant migration and Better Thermostat setup](docs/home-assistant.md)
 - [Gateway OTA and separate TRV update investigation](docs/updates.md)
 - [Validation gates](docs/validation/README.md), [current results](docs/validation/results.md)
 - [Contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [conduct](CODE_OF_CONDUCT.md)

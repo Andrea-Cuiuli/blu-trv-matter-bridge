@@ -169,7 +169,21 @@ The directly enrolled TRV was present on the bridge at endpoint 11, reachable at
 
 USB2 inspection identified the active S3 app at offset `0x20000`. The earlier 0.1.0 application was backed up and the 0.3.0 write verified against the new binary. After restart the board reported Thread Router, router eligibility, Wi-Fi uninitialized and a fresh bonded 19% position on the same endpoint 11. The update wrote only the active S3 application partition.
 
-The HA runtime tests exercise incomplete interviews, a TRV missing from the aggregator but present in root membership, live position updates, missing identities, endpoint removal and targeted standard Actions for both enrollment modes. Mobile Chromium exercised **Refresh TRVs**, leaving and reopening the panel, and **Start pairing**. These controller and UI tests used fixtures. First enrollment of a new physical TRV using the HA action and confirmation of the corrected card in the installation remain field checks. [Using the manager](../manager.md)
+The HA runtime tests exercise incomplete interviews, a TRV missing from the aggregator but present in root membership, live position updates, missing identities, endpoint removal and targeted standard Actions for both enrollment modes. Mobile Chromium exercised **Refresh TRVs**, leaving and reopening the panel, and **Start pairing**. These controller and UI tests used fixtures. The operator subsequently confirmed that the installed TRV appeared in the manager card. First enrollment of a new physical TRV using the HA action remains a field check. [Using the manager](../manager.md)
+
+## Stock Better Thermostat 2.0.0 and HA valve-opening numbers
+
+On 2026-11-30 the runtime test loaded manager 0.3.0 and HA Core 2026.11.3's built-in Shelly integration (aioshelly 14.0.1) in a temporary HA instance. It used local TCP/WebSocket RPC, real HA services and registries, and two simulated TRVs represented by the Matter client. Better Thermostat came from the unmodified 2.0.0 tag.
+
+| Check | Observed result |
+| --- | --- |
+| Manager number | HA attached **Valve opening** to the Matter TRV. Writing 42% dispatched the native Matter valve service. The number remained at its previous 19% until the fixture published feedback. |
+| Stock BT configuration | The selected compatibility climate resolved to the Shelly integration and model SBTR-001AEU. The BT configuration path detected valve-only control and its initialized Shelly adapter found the writable number on the same device. |
+| Stock BT adapter commands | 20% dispatched `valve.set_valve_position` and 0% dispatched `valve.close_valve`. Both numbers followed the subsequent position reports. BT's valve-only temperature and HVAC mode operations sent no commands. |
+| Identity and recovery | Taking one TRV offline made both numbers for it unavailable while the second TRV stayed at 31%. After the manager restarted, stock Shelly automatically reconnected to the original port and reported 0% on the same entity. Stopping and re-enabling compatibility reused the existing Shelly entry. |
+| Write guards | A disconnected controller, different fabric, replaced enrollment, unknown position and an enabled regulator each prevented a write. The RPC endpoint rejected fractional and out-of-range percentages. |
+
+The test exercises BT configuration and its adapter. The installed BT control loop, physical BLE response and boiler behavior during this migration still need a joint field test. Earlier physical opening and Close tests used the native Matter valve. [Test source](../../tests/manager/shelly_compatibility.py) · [Installation steps](../manager.md#use-better-thermostat-200)
 
 ## Pending evidence and release gates
 
