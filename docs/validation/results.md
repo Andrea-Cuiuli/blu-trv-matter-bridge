@@ -183,7 +183,7 @@ On 2026-11-30 the runtime test loaded manager 0.3.0 and HA Core 2026.11.3's buil
 | Identity and recovery | Taking one TRV offline made both numbers for it unavailable while the second TRV stayed at 31%. After the manager restarted, stock Shelly automatically reconnected to the original port and reported 0% on the same entity. Stopping and re-enabling compatibility reused the existing Shelly entry. |
 | Write guards | A disconnected controller, different fabric, replaced enrollment, unknown position and an enabled regulator each prevented a write. The RPC endpoint rejected fractional and out-of-range percentages. |
 
-The test exercises BT configuration and its adapter. The installed BT control loop, physical BLE response and boiler behavior during this migration still need a joint field test. Earlier physical opening and Close tests used the native Matter valve. [Test source](../../tests/manager/shelly_compatibility.py) · [Installation steps](../manager.md#use-better-thermostat-200)
+The runtime test exercises BT configuration and its adapter. The [installed TRV observations](#better-thermostat-on-one-installed-trv) below cover the physical valve. Boiler behavior remains a separate field check. [Test source](../../tests/manager/shelly_compatibility.py) · [Installation steps](../manager.md#use-better-thermostat-200)
 
 ## S3 0.3.1 enrollment identity
 
@@ -194,6 +194,17 @@ S3 0.3.1 supplies the persisted identity before creating or resuming the endpoin
 Before updating, USB2 reported endpoint 11 reachable at 19%. The active 0.3.0 application was backed up, the 0.3.1 image written to the same application partition and its bytes verified. After restart, the board rejoined as a Thread router, recovered its bond and reported the same endpoint at 19% with automatic regulation disabled. The Matter identity matched its stored enrollment. No position command was issued during this test.
 
 After one **Refresh TRVs** in the installed manager 0.3.0, the operator confirmed that **Connect to Shelly integration** was available. After connecting, the operator confirmed that the built-in Shelly integration’s **Valve position** and the Matter TRV’s **Valve opening** both showed 19%. The mobile Chromium regression covers the missing-identity message, the absence of write controls while identification is incomplete, and the connect button after the enrollment is identified. [Firmware initialization](../../firmware/main/matter_trv_position.cpp) · [Manager instructions](../manager.md#find-an-existing-trv)
+
+## Better Thermostat on one installed TRV
+
+On November 30 the operator selected the Shelly compatibility climate in stock Better Thermostat 2.0.0 for the directly enrolled TRV and reported that control behaved as it had with the original gateway. Before the switch, the bridge had recorded zero Matter position commands since reboot. Later, read-only USB diagnostics returned the following two retained Matter position requests in chronological order. Each write used the existing encrypted BLE bond and received a TRV acknowledgement. The durations include both readbacks.
+
+| Measured before write | Requested opening | First TRV readback | Delayed TRV readback | Operation duration |
+| --- | --- | --- | --- | --- |
+| 25% | 48% | 48% | 48% | 20.223 s |
+| 48% | 0% | 0% | 0% | 21.217 s |
+
+Endpoint 11 subsequently reported reachable, identity verified, valve at 0%, heating setpoint 20.0°C and automatic regulation off. At inspection the bridge had counted 12 completed Matter position operations, four blocked requests and one loss of reachability since reboot. Only the two retained operations have individual outcomes here. The counters do not record why the other requests were blocked, when availability changed, or which HA integration called a service. Reliability over time and the behavior of the boiler lease remain open. No heating setting was changed for the USB check.
 
 ## Pending evidence and release gates
 

@@ -47,10 +47,12 @@ direct valve writes, as does the generic adapter in official 2.0.0. In the
 manager's compatibility path, the climate entity is registered by HA's Shelly
 integration. Stock BT 2.0.0 recognizes its model, selects its Shelly adapter
 and finds the matching writable number. A runtime test covers BT's selection
-and its adapter sending 20% and Close on simulated Matter data. A heating
-cycle under the installation's BT instance still needs field validation.
+and its adapter sending 20% and Close on simulated Matter data. After the
+operator selected the compatibility climate in the installed BT, the physical
+TRV acknowledged 48% and Close and confirmed each position on two reads.
 [Released Shelly adapter](https://github.com/KartoffelToby/better_thermostat/blob/2.0.0/custom_components/better_thermostat/adapters/shelly.py)
 · [Runtime evidence](validation/results.md#stock-better-thermostat-200-and-ha-valve-opening-numbers)
+· [Installed TRV evidence](validation/results.md#better-thermostat-on-one-installed-trv)
 
 A separate upstream contribution could add percentage support directly to
 BT's generic Matter path. It is optional for the Shelly compatibility path.
