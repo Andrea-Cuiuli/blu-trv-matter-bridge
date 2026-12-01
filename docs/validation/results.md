@@ -236,6 +236,24 @@ to 89,264 bytes, with a since-boot minimum of 82,648 bytes. This window
 exercised idle telemetry. The two retained motor writes above preceded it.
 [USB recorder procedure](../real-trv-bringup.md#record-normal-heating-over-usb)
 
+### Zone automation compatibility
+
+On December 1, Home Assistant Core 2026.11.3 executed the two supplied zone
+action sequences against local test states and simulated relay RPC responses.
+The day-zone copy with one physical climate and position number migrated to
+the compatibility device passed the same 12 scenarios as the original day
+and night sequences. These covered demand, confirmed closure, renewal,
+unavailable and restored readings, a locked TRV alongside another room calling
+for heat, observation-only mode, a failed write and a mismatched relay timer.
+The original room temperature-limit actions and the corresponding migrated
+room copy engaged the lock at 1°C above target, requested closure while the
+number was open or unavailable, and resumed the stored mode at target.
+
+The room and zone automations read the reported percentage. Their closure
+check has no command-specific freshness timestamp. The local run exercised
+the HA action sequences with controlled states. Live verification requires a
+trace from the installed zone automation and relay. [Migration guide](../home-assistant.md#automation-migration)
+
 ## Pending evidence and release gates
 
 The [current board report](2026-11-24-board-bringup.md) establishes Thread attachment

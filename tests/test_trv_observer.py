@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import Mock
 
-from tools.observe_trv import compare, IncompleteSample, snapshot
+from tools.observe_trv import BLOCK_REASONS, compare, IncompleteSample, snapshot
 
 
 THREAD = "Thread role=3 heap=89000 minimum_heap=82000 publish_rejections=0"
@@ -23,13 +23,13 @@ def entry(slot=0, operation="matter_position", target=26):
             f"target={target} preflight=49\n")
 
 
-def sample(uptime, completed=0, history=EMPTY, *, blocked=0, end_count=None, end_uptime=None):
+def sample(uptime, completed=0, history=EMPTY, *, blocked=0, end_count=None, end_uptime=None, details=""):
     def clock(value):
         return f"Commissioning window_open=0 uptime_ms={value}\n"
 
     read = Mock(side_effect=[
         clock(uptime), diag(completed, blocked), history,
-        diag(completed if end_count is None else end_count, blocked),
+        diag(completed if end_count is None else end_count, blocked) + details,
         clock(uptime if end_uptime is None else end_uptime),
     ])
     result = snapshot(read, 0)
@@ -40,6 +40,22 @@ def sample(uptime, completed=0, history=EMPTY, *, blocked=0, end_count=None, end
 
 
 class ObservationTests(unittest.TestCase):
+    def test_position_blocks_across_firmware_versions(self):
+        prefix = "Physical position blocks slot=0 endpoint=11 "
+        empty = " ".join(f"{key}=0" for key in BLOCK_REASONS)
+        first = sample(10_000, details=f"{prefix}{empty} last=none last_ms=0 last_target=-1")
+        self.assertIsNone(first["last_block"])
+        last = empty.replace("pending=0", "pending=2").replace("ble_busy=0", "ble_busy=1")
+        second = sample(40_000, blocked=3, details=f"{prefix}{last} last=pending last_ms=37000 last_target=0")
+        delta = compare(first, second, 30_000)["delta"]
+        self.assertEqual((delta["blocked_by_reason"]["pending"], delta["blocked_by_reason"]["ble_busy"]), (2, 1))
+        self.assertEqual(second["last_block"], {"reason": "pending", "uptime_ms": 37000, "target": 0})
+        self.assertNotIn("blocked_by_reason", compare(sample(10_000), second, 30_000)["delta"])
+        for bad in [empty, last.replace("pending=2", "pending=1"), last.replace("invalid=0", ""),
+                    last.replace("ble_busy=1", "ble_busy=-1")]:
+            with self.subTest(bad=bad), self.assertRaises(IncompleteSample):
+                sample(40_000, blocked=3, details=f"{prefix}{bad} last=pending last_ms=37000 last_target=0")
+
     def test_baseline_empty_and_idle_windows(self):
         first = sample(10_000)
         self.assertEqual(compare(None, first, 0), {"window": "baseline"})

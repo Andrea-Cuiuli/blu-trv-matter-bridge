@@ -60,10 +60,13 @@ BT's generic Matter path. It is optional for the Shelly compatibility path.
 
 ## Automation migration
 
-The installation's automation files are not supplied here, so the following is a
-migration template rather than a replacement for the existing boiler controller.
-Inventory the existing entities, temperature-lock conditions, closure confirmation,
-unavailable handling and boiler lease before changing services.
+Changing the physical climate selected in Better Thermostat only updates BT.
+Room automations can also name the old position number in their state triggers,
+write targets and feedback variables. Zone automations can name both the
+physical climate and its position number in their triggers and room tables.
+Check all those references when moving one TRV. Keep the existing BT climate,
+room sensor, lock helpers and relay settings. If the replacement entities take
+over the original entity IDs, verify each ID against its new device in HA.
 
 With manager 0.3.0 you can also keep `number.set_value` and change only its target to **Valve opening**. Confirm closure and availability on the enrolled Matter valve. To migrate an automation to valve services, use the following mapping.
 
@@ -98,3 +101,10 @@ Retain temperature locking and unavailable-state branches. Validate each automat
 isolation: delayed closure, wrong reported position, unavailable valve, HA restart,
 expired lease, and return to service. Never release a boiler dependency solely because
 a command was accepted. Keep a rollback copy of the original automations privately.
+
+In the reviewed two-zone installation, each relay has its own 600-second lease,
+renewable after 300 seconds. A locked room with an open or unknown TRV blocks
+its zone. Once that TRV reports closed, another room may still request heat.
+Use the zone automation trace to compare the aggregate assessment, the relay's
+reported output and its local timer. The TRV position alone cannot establish
+which relay decision the zone controller made. [Validation results](validation/results.md#zone-automation-compatibility)

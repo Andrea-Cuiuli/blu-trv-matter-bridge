@@ -1025,14 +1025,17 @@ bool selected_address(const char *text, ble_addr_t &selected, bool pairing_requi
     return selected.type == BLE_ADDR_PUBLIC ||
            (selected.type == BLE_ADDR_RANDOM && (selected.val[5] & 0xc0) == 0xc0);
 }
-int queue_operation(Operation selected_operation, size_t slot, const ble_addr_t &target,
-                    bridge::TrvPositionWrite request = {}, const bridge::EnrollmentId &identity = {},
-                    bridge::TrvSetpointWrite setpoint = {}, RoomRequest room = {}) {
-    if (ble_diagnostic_scan_active() || !ble_hs_synced())
-        return 1;
+CommandAdmission queue_operation(Operation selected_operation, size_t slot, const ble_addr_t &target,
+                                 bridge::TrvPositionWrite request = {},
+                                 const bridge::EnrollmentId &identity = {},
+                                 bridge::TrvSetpointWrite setpoint = {}, RoomRequest room = {}) {
+    if (ble_diagnostic_scan_active())
+        return CommandAdmission::ble_scan;
+    if (!ble_hs_synced())
+        return CommandAdmission::ble_unsynced;
     bool expected = false;
     if (!active.compare_exchange_strong(expected, true))
-        return 1;
+        return CommandAdmission::ble_busy;
     peer = target;
     operation = selected_operation;
     selected_slot = slot;
@@ -1053,7 +1056,7 @@ int queue_operation(Operation selected_operation, size_t slot, const ble_addr_t 
     ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &start_event);
     if (selected_operation != Operation::position)
         std::printf("TRV operation=%s queued\n", operations[size_t(selected_operation)]);
-    return 0;
+    return CommandAdmission::accepted;
 }
 int probe_command(int argc, char **argv) {
     if (argc != 2)
@@ -1064,7 +1067,8 @@ int probe_command(int argc, char **argv) {
     }
     // The address argument and all console history/captures are private.
     ble_addr_t target;
-    return selected_address(argv[1], target, false) ? queue_operation(Operation::probe, 0, target) : 1;
+    return !selected_address(argv[1], target, false) ||
+           queue_operation(Operation::probe, 0, target) != CommandAdmission::accepted;
 }
 void enrollment_status() {
     print_status();
@@ -1167,7 +1171,8 @@ int set_position_command(int argc, char **argv) {
         }
     }
     return queue_operation(Operation::set_position, size_t(argv[1][0] - '0'), {},
-                           {levels[0], levels[1], uint64_t(esp_timer_get_time() / 1000) + 15000});
+                           {levels[0], levels[1], uint64_t(esp_timer_get_time() / 1000) + 15000}) !=
+           CommandAdmission::accepted;
 }
 int enrollment_command(int argc, char **argv) {
     if (argc == 2 && std::strcmp(argv[1], "status") == 0) {
@@ -1185,7 +1190,7 @@ int enrollment_command(int argc, char **argv) {
     ble_addr_t target{};
     if (pairs_peer(op) && !selected_address(argv[2], target, true))
         return 1;
-    return queue_operation(op, slot, target);
+    return queue_operation(op, slot, target) != CommandAdmission::accepted;
 }
 } // namespace
 
@@ -1196,19 +1201,22 @@ bool enroll_pairing_peer(const ble_addr_t &target, bool regulated) {
     std::array<uint8_t, 6> address;
     std::copy_n(target.val, address.size(), address.begin());
     auto slot = table.pairing_slot(target.type, address);
-    return slot &&
-           queue_operation(regulated ? Operation::button_heat : Operation::button_valve, *slot, target) == 0;
+    return slot && queue_operation(regulated ? Operation::button_heat : Operation::button_valve, *slot,
+                                   target) == CommandAdmission::accepted;
 }
 bool queue_position_read(size_t slot) {
-    return slot < bridge::Enrollment::capacity && queue_operation(Operation::position, slot, {}) == 0;
+    return slot < bridge::Enrollment::capacity &&
+           queue_operation(Operation::position, slot, {}) == CommandAdmission::accepted;
 }
 
-bool queue_matter_position(size_t slot, const bridge::EnrollmentId &id, uint8_t expected, uint8_t target) {
-    return slot < bridge::Enrollment::capacity && expected <= 100 && target <= 100 &&
-           queue_operation(Operation::matter_position, slot, {},
+CommandAdmission queue_matter_position(size_t slot, const bridge::EnrollmentId &id, uint8_t expected,
+                                       uint8_t target) {
+    if (slot >= bridge::Enrollment::capacity || expected > 100 || target > 100)
+        return CommandAdmission::invalid;
+    return queue_operation(Operation::matter_position, slot, {},
                            {expected, target, uint64_t(esp_timer_get_time() / 1000) + 15000,
                             bridge::PositionPrecondition::match_expected_or_target},
-                           id) == 0;
+                           id);
 }
 
 bool queue_matter_setpoint(size_t slot, const bridge::EnrollmentId &id, const bridge::TrvClimate &observed,
@@ -1216,12 +1224,12 @@ bool queue_matter_setpoint(size_t slot, const bridge::EnrollmentId &id, const br
     return slot < bridge::Enrollment::capacity && observed.accepts(target) &&
            queue_operation(Operation::matter_setpoint, slot, {}, {}, id,
                            {observed.target, target, observed.functions,
-                            uint64_t(esp_timer_get_time() / 1000) + 15000}) == 0;
+                            uint64_t(esp_timer_get_time() / 1000) + 15000}) == CommandAdmission::accepted;
 }
 
 bool queue_room_rpc(size_t slot, const bridge::EnrollmentId &id, const RoomRequest &request) {
     return slot < bridge::Enrollment::capacity &&
-           queue_operation(Operation::room, slot, {}, {}, id, {}, request) == 0;
+           queue_operation(Operation::room, slot, {}, {}, id, {}, request) == CommandAdmission::accepted;
 }
 bool trv_gatt_probe_active() { return active.load(); }
 void register_trv_gatt_probe() {

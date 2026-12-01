@@ -13,6 +13,7 @@ class IncompleteSample(ValueError):
 
 
 COUNTERS = ("matter_completed", "blocked_commands", "reachability_losses")
+BLOCK_REASONS = ("unavailable", "valve_fault", "pending", "ble_scan", "ble_unsynced", "ble_busy", "invalid")
 TRV_FIELDS = ("slot", "endpoint", "reachable", "confirmed_position", "age_ms", *COUNTERS,
               "last_result", "identity_verified")
 
@@ -55,6 +56,32 @@ def position_history(reply, slot):
     return history
 
 
+def position_blocks(diag, trv, uptime_ms):
+    if "Physical position blocks slot=" not in diag:
+        return {}  # Earlier firmware only has the aggregate counter.
+    prefix = f"Physical position blocks slot={trv['slot']} endpoint={trv['endpoint']} "
+    for line in diag.splitlines():
+        if prefix not in line:
+            continue
+        line = line.partition(prefix)[2]
+        counts = numbers(line, BLOCK_REASONS)
+        last = numbers(line, ("last_ms", "last_target"))
+        match = re.search(r"\blast=(\w+)(?=\s|$)", line)
+        if (min(counts.values()) < 0 or (sum(counts.values()) & 0xFFFFFFFF) != trv["blocked_commands"]
+                or not match or match[1] not in ("none", *BLOCK_REASONS)):
+            break
+        if match[1] == "none":
+            if any(counts.values()) or last != {"last_ms": 0, "last_target": -1}:
+                break
+            latest = None
+        else:
+            if not (0 <= last["last_ms"] <= uptime_ms and 0 <= last["last_target"] <= 100):
+                break
+            latest = {"reason": match[1], "uptime_ms": last["last_ms"], "target": last["last_target"]}
+        return {"blocked_by_reason": counts, "last_block": latest}
+    raise IncompleteSample("inconsistent position rejection diagnostics")
+
+
 def snapshot(read, slot):
     def uptime():
         reply = read("commissioning status")
@@ -76,7 +103,8 @@ def snapshot(read, slot):
             or before["matter_completed"] != after["matter_completed"]):
         raise IncompleteSample("boot, endpoint or command count changed during sample")
     thread = record(diag, "Thread role=", ("role", "heap", "minimum_heap", "publish_rejections"))
-    return {"uptime_ms": end, "thread": thread, "trv": after, "retained": history}
+    return {"uptime_ms": end, "thread": thread, "trv": after, "retained": history,
+            **position_blocks(diag, after, end)}
 
 
 def compare(previous, current, elapsed_ms):
@@ -92,6 +120,11 @@ def compare(previous, current, elapsed_ms):
             or any(now[key] < last[key] for key in COUNTERS)):
         return {"window": "continuity_unknown"}
     deltas = {key: now[key] - last[key] for key in COUNTERS}
+    if "blocked_by_reason" in previous and "blocked_by_reason" in current:
+        changes = {key: current["blocked_by_reason"][key] - previous["blocked_by_reason"][key] for key in BLOCK_REASONS}
+        if min(changes.values()) < 0 or sum(changes.values()) != deltas["blocked_commands"]:
+            return {"window": "continuity_unknown"}
+        deltas["blocked_by_reason"] = changes
     completed = deltas["matter_completed"]
     newest = current["retained"][:completed]
     return {"window": "same_boot", "delta": deltas, "new_operations": list(reversed(newest)),

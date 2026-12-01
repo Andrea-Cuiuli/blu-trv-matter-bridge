@@ -417,6 +417,16 @@ selected slot in chronological order. Compare `target`, `first`, `later` and
 `result` to check confirmation. `missing_operations` counts completed attempts
 whose individual outcomes have rolled out of the shared history.
 
+On S3 0.3.2, `blocked_by_reason` counts position requests rejected before
+dispatch. `unavailable` means the bridge lacked a usable reading, matching
+enrollment or published reachability. `valve_fault` means an active reported
+fault. `pending` means an earlier position operation on this TRV still awaited
+reconciliation. `ble_scan`, `ble_unsynced` and `ble_busy` identify an active
+scan, a BLE host awaiting synchronization and an occupied GATT worker.
+`invalid` indicates an internal queue argument outside its supported range.
+`last_block` records the most recent rejected target, reason and S3 uptime.
+On older firmware only the aggregate count is available.
+
 A USB interruption or a completion during collection can produce an
 `incomplete` line. The recorder retries on the next scheduled sample.
 `continuity_unknown` starts a new baseline when the host elapsed time and S3

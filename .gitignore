@@ -1,4 +1,5 @@
 .private/
+/tmp/
 .cache/
 build/
 **/build/

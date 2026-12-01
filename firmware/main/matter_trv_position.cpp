@@ -54,7 +54,7 @@ struct Published {
     bridge::TrvFirmware firmware{};
     uint64_t next_poll = 0;
     uint64_t last_publish = 0;
-    uint32_t blocked_commands = 0;
+    PositionRejections blocked;
     uint32_t reachability_losses = 0;
 };
 std::array<Published, capacity> devices;
@@ -91,17 +91,22 @@ class PhysicalValve final : public TrvValveCluster {
         auto feed = get_feed(slot_);
         const uint64_t now = esp_timer_get_time() / 1000;
         const auto level = feed.sample.current(d.identity, now, stale_ms);
-        if (!level || feed.binding != d.identity || !d.reachable) {
-            ++d.blocked_commands;
-            return Status::InvalidInState;
-        }
-        if (feed.health.general_valve_fault(now, stale_ms).value_or(false)) {
-            ++d.blocked_commands;
-            return chip::Protocols::InteractionModel::ClusterStatusCode::ClusterSpecificFailure(
-                Valve::StatusCodeEnum::kFailureDueToFault);
-        }
-        if (pending_ || !queue_matter_position(slot_, d.identity, *level, target)) {
-            ++d.blocked_commands;
+        CommandAdmission admission;
+        if (!level || feed.binding != d.identity || !d.reachable)
+            admission = CommandAdmission::unavailable;
+        else if (feed.health.general_valve_fault(now, stale_ms).value_or(false))
+            admission = CommandAdmission::valve_fault;
+        else if (pending_)
+            admission = CommandAdmission::pending;
+        else
+            admission = queue_matter_position(slot_, d.identity, *level, target);
+        if (admission != CommandAdmission::accepted) {
+            d.blocked.record(admission, target, now);
+            if (admission == CommandAdmission::unavailable)
+                return Status::InvalidInState;
+            if (admission == CommandAdmission::valve_fault)
+                return chip::Protocols::InteractionModel::ClusterStatusCode::ClusterSpecificFailure(
+                    Valve::StatusCodeEnum::kFailureDueToFault);
             return Status::Busy;
         }
         completion_at_start_ = feed.completions;
@@ -619,10 +624,16 @@ void show_trv_positions(uint64_t now) {
                         unsigned(i), unsigned(d.ep), unsigned(d.reachable),
                         d.reachable && d.last_level ? int(*d.last_level) : -1,
                         d.last_publish ? static_cast<long long>(now - d.last_publish) : -1LL,
-                        static_cast<unsigned long>(d.blocked_commands),
+                        static_cast<unsigned long>(d.blocked.total()),
                         static_cast<unsigned long>(feed.completions), feed.last_result,
                         static_cast<unsigned long>(d.reachability_losses),
                         unsigned(matches_enrollment_uid(d.ep, enrollment_uid(d.identity))));
+            std::printf("Physical position blocks slot=%u endpoint=%u", unsigned(i), unsigned(d.ep));
+            for (size_t reason = 1; reason < admission_names.size(); ++reason)
+                std::printf(" %s=%lu", admission_names[reason],
+                            static_cast<unsigned long>(d.blocked.counts[reason]));
+            std::printf(" last=%s last_ms=%llu last_target=%d\n", admission_names[size_t(d.blocked.last)],
+                        static_cast<unsigned long long>(d.blocked.last_ms), d.blocked.last_target);
             if (d.reachable && feed.climate && now >= feed.climate_ms && now - feed.climate_ms < stale_ms)
                 std::printf(
                     "Physical thermostat slot=%u endpoint=%u target_centi_c=%d regulator=%u min=%d max=%d\n",

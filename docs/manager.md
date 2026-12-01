@@ -65,7 +65,7 @@ From the repository root, build the S3 OTA image locally:
 ./tools/dev.sh python3 tools/build_ota.py
 ```
 
-The 0.3.1 build produces `firmware/build/blu-trv-bridge-s3-0.3.1.ota` with Matter software version 4. Use an image with a higher software version than the installed firmware.
+The 0.3.2 build produces `firmware/build/blu-trv-bridge-s3-0.3.2.ota` with Matter software version 5. Use an image with a higher software version than the installed firmware.
 
 ## Validation
 
@@ -73,7 +73,7 @@ The regression suite covers fresh sensor and permission reads, unrelated entries
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_*.py'
-python tests/manager/runtime.py firmware/build/blu-trv-bridge-s3-0.3.1.ota
+python tests/manager/runtime.py firmware/build/blu-trv-bridge-s3-0.3.2.ota
 python tests/manager/panel.py
 ```
 
