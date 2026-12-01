@@ -280,8 +280,31 @@ uninitialized. The original Matter endpoint and BLE enrollment were recovered,
 with a confirmed 0% opening sampled 1.853 seconds earlier and valve-only
 operation preserved. For that exact receiver, the 0.4.0 patch is 26,181
 bytes including its Matter wrapper, compared with 1,658,577 bytes for the
-full wrapper. The generator reconstructed the target byte for byte.
-On-device patch transfer, timing and restart are separate measurements.
+full wrapper. The Python generator and the bundled C decoder independently reconstructed the
+target byte for byte. The C decoder rejected a truncated stream. A fresh
+decode of the entire patch produced SHA-256
+`1aa42488dc8655cf58b376915af4fcc088f0cd53c08314428a5304847df865f0`.
+
+### Wireless patch on the commissioned board
+
+The operator imported the 26,181-byte patch into HA and installed 0.4.0
+through Matter Server 9.3.0 over Thread on December 1. USB2 sampled diagnostic
+state approximately every 1.5 seconds. Times start at the first observation
+of the bridge querying for the image. They exclude the HA file import.
+
+| Observed milestone | Elapsed |
+| --- | ---: |
+| Downloading | 1.5 s |
+| Applying | 49.0 s |
+| 0.4.0 running in the other slot and marked valid | 57.0 s |
+| First verified TRV reading on its existing endpoint, 0% and 1.1 s old | 59.7 s |
+| OTA Requestor returned to Idle | 65.9 s |
+
+Home Assistant displayed **S3 firmware 0.4.0**, **Idle** and **Running version
+confirmed: 0.4.0**. An independent diagnostic confirmed Thread router role,
+Wi-Fi uninitialized, valve-only regulation and the same bonded TRV. The H2
+build checksum in the two inventories matched. This run measures one patch
+and one network. Larger release differences can produce larger patches.
 
 To reproduce the size check, run the following in a Python environment with
 `detools==0.52.0` and two locally built S3 Matter images. The tool verifies

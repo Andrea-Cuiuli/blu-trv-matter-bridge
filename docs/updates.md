@@ -7,7 +7,7 @@ S3 application slots and OTA metadata support IDF boot rollback. H2 RCP firmware
 pinned and USB-updatable; it is not embedded in the S3 OTA image. Never erase NVS or
 `bridge_store` during an application update.
 
-The [HA manager](manager.md#update-firmware) implements local image import, version selection, installation requests and running-version verification using the API shipped with JavaScript Matter Server 9.3.0. Controller fixtures cover these calls. One physical 0.3.1 → 0.3.2 installation passed on 9.3.0 with the enrolled TRV recovered. Interrupted installation and induced rollback remain validation gates. [Physical update](validation/results.md#physical-gateway-ota) [Matter Server 9.3.0](https://github.com/home-assistant/app-matter-server/releases/tag/9.3.0) · [Controller protocol](https://github.com/matter-js/matterjs-server/blob/v1.5.5/docs/websockets_api.md)
+The [HA manager](manager.md#update-firmware) implements local image import, version selection, installation requests and running-version verification using the API shipped with JavaScript Matter Server 9.3.0. Controller fixtures cover these calls. A full 0.3.1 → 0.3.2 installation and an exact-base 0.4.0-rc.1 → 0.4.0 patch both passed on 9.3.0 with the enrolled TRV recovered. Interrupted installation and induced rollback remain validation gates. [Physical update](validation/results.md#physical-gateway-ota) [Matter Server 9.3.0](https://github.com/home-assistant/app-matter-server/releases/tag/9.3.0) · [Controller protocol](https://github.com/matter-js/matterjs-server/blob/v1.5.5/docs/websockets_api.md)
 
 Use the pinned SDK OTA image tool to wrap the S3 application binary with its correct
 vendor/product identifiers, monotonically increasing software version and version
@@ -65,7 +65,8 @@ chosen variant for the update. If a patch fails the base check, import the full
 image for that target and retry. A patch derived offline from 0.3.1 and 0.3.2
 was 53,431 bytes before Matter wrapping, versus 1,651,712 application bytes.
 Transfer time depends on patch size, flash writes and Thread conditions.
-[Physical full-image timing](validation/results.md#physical-gateway-ota)
+The 26,181-byte 0.4.0 patch took 66 seconds from update query to Idle on the
+reference installation, including restart. [Full-image and wireless patch measurements](validation/results.md#physical-gateway-ota)
 
 ## TRV vendor firmware
 
