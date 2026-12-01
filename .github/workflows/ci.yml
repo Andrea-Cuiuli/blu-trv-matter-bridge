@@ -28,7 +28,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Validate repository policies and local documentation links
         run: python3 tools/check_repository.py
-      - name: Test Matter sensor permissions, shared bindings, release packaging and checksums
+      - name: Test manager discovery and permissions, release packaging and USB observations
         run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Install the locked versions of clang-format, CMake and Ninja
         run: |

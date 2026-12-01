@@ -18,6 +18,8 @@ Every hardware run records command count, confirmed count, failure categories,
 latency p50/p95/max, memory free/minimum, reconnect time, stale duration, S3/H2 reset
 reasons and manual interventions. Set numeric service objectives after initial real
 measurements; do not invent a single timeout for all BLE operations.
+For a commissioned bridge, the [USB recorder](../real-trv-bringup.md#record-normal-heating-over-usb)
+captures per-slot command counts, retained BLE readbacks, reachability and heap during normal heating.
 
 Gate 3 includes direct onboarding without a Shelly app/account or vendor gateway:
 test a reset previously registered valve and separately a never-registered new valve.

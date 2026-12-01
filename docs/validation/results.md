@@ -206,6 +206,36 @@ On November 30 the operator selected the Shelly compatibility climate in stock B
 
 Endpoint 11 subsequently reported reachable, identity verified, valve at 0%, heating setpoint 20.0°C and automatic regulation off. At inspection the bridge had counted 12 completed Matter position operations, four blocked requests and one loss of reachability since reboot. Only the two retained operations have individual outcomes here. The counters do not record why the other requests were blocked, when availability changed, or which HA integration called a service. Reliability over time and the behavior of the boiler lease remain open. No heating setting was changed for the USB check.
 
+### Recovery after power was restored
+
+On December 1 the operator confirmed that the board had been without power and
+was powered on at about 13:43 CET, consistent with the S3 uptime. After power
+returned, the same endpoint 11 was reachable with its enrollment identity
+verified. The bridge reported a 20.0°C stored setpoint and valve-only control.
+At 14:47 CET it had counted three completed Matter position attempts, zero
+blocked requests and zero reachability losses on this boot. The retained
+operations used the existing encrypted BLE bond.
+
+| Measured before write | Requested opening | First TRV readback | Delayed TRV readback | Operation duration |
+| --- | --- | --- | --- | --- |
+| 49% | 26% | 26% | 26% | 15.083 s |
+| 26% | 0% | 0% | 0% | 15.715 s |
+
+Both writes received acknowledgements. The first of the three attempts had
+already rolled out of the history. The power interruption separates these
+counters from the November 30 observations. The USB reads establish recovery
+by the time of inspection. The exact reconnect time and the HA caller of each
+request remain unknown.
+
+Seven read-only USB samples from 14:52:38 to 14:57:38 CET covered a scheduled
+BLE poll. Position age fell from 253.645 s to 2.078 s. All seven samples
+reported 0%, reachable, identity verified and Thread router role. During those
+five minutes the counters recorded zero new position attempts, zero blocked
+requests and zero reachability losses. Sampled free heap ranged from 87,676
+to 89,264 bytes, with a since-boot minimum of 82,648 bytes. This window
+exercised idle telemetry. The two retained motor writes above preceded it.
+[USB recorder procedure](../real-trv-bringup.md#record-normal-heating-over-usb)
+
 ## Pending evidence and release gates
 
 The [current board report](2026-11-24-board-bringup.md) establishes Thread attachment

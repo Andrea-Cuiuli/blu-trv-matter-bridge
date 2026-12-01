@@ -396,6 +396,34 @@ durations are unsupported in this prototype. Verify concurrent clients, an absen
 valve, restart, and operation with the original gateway absent for this TRV
 before using this control in an automation.
 
+### Record normal heating over USB
+
+Connect S3 USB2 to a computer with Python and pySerial (tested with 3.5).
+Close any other serial monitor. Select the physical slot shown by `diag`.
+This example records ten minutes of normal heating with a sample every 30
+seconds. Substitute the host port, for example `COM5` on Windows.
+
+```bash
+python tools/observe_trv.py --port /dev/ttyACM0 --slot 0 --samples 21 --interval 30 > ../trv-heating.jsonl
+```
+
+The recorder reads uptime, diagnostics and the two retained position operations
+over USB. It leaves DTR and RTS deasserted and sends no BLE or heating commands.
+Each JSON line includes the host UTC time. `baseline` includes the operations
+already retained when recording began. On a `same_boot` line, `delta` shows
+completed attempts, blocked requests and reachability losses since the last
+usable sample. `new_operations` lists the retained Matter attempts for the
+selected slot in chronological order. Compare `target`, `first`, `later` and
+`result` to check confirmation. `missing_operations` counts completed attempts
+whose individual outcomes have rolled out of the shared history.
+
+A USB interruption or a completion during collection can produce an
+`incomplete` line. The recorder retries on the next scheduled sample.
+`continuity_unknown` starts a new baseline when the host elapsed time and S3
+uptime disagree, the endpoint changes, identity is unverified, or counters fall.
+Only same-boot deltas can support interval counts. Use HA History or service
+traces when attributing a write to an automation.
+
 ## 9. Test a physical thermostat setpoint
 
 With automatic temperature control disabled on the tested 1.5.0 TRV, the
