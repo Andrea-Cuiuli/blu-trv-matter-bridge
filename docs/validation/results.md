@@ -254,6 +254,37 @@ check has no command-specific freshness timestamp. The local run exercised
 the HA action sequences with controlled states. Live verification requires a
 trace from the installed zone automation and relay. [Migration guide](../home-assistant.md#automation-migration)
 
+## Physical gateway OTA
+
+On December 1 the operator imported the 1,651,793-byte S3 0.3.2 image
+(Matter software version 5) and requested installation on the commissioned
+0.3.1 bridge through HA's manager and Matter Server 9.3.0. The card reported
+Downloading at 1% and 22%. About 26 minutes after the first progress report,
+USB2 observed the new per-reason diagnostics and S3 uptime of 12.723 seconds.
+The S3 was a Thread router and endpoint 11 was reachable with its enrollment
+identity verified and a 0% reading 1.943 seconds old. HA then displayed
+**Online · S3 firmware 0.3.2 · Update state Idle · Running version confirmed: 0.3.2**.
+The update required no re-pairing. It contained only the S3 application.
+The on-board H2 image was not independently read back during this run.
+
+The full update averaged about 1 kB/s on this installation. As an offline
+comparison, Espressif's delta generator reconstructed the same S3 application
+byte for byte from the previous release using a 53,431-byte patch body,
+including its 64-byte base-hash header. At the observed rate the transfer
+alone would take about 50 seconds. Other local release pairs produced 102,997
+bytes (0.2.0 → 0.3.0) and 106,816 bytes (0.3.0 → 0.3.1). Patch size depends
+on how much the linked application changes. S3 0.3.2 accepts full images.
+These measurements establish patch size; wireless patch installation and
+timing require a capable receiver.
+
+To reproduce the size check, run the following in a Python environment with
+`detools==0.52.0` and two locally built S3 Matter images. The tool verifies
+the ESP image digest and round-trips the patch in temporary storage.
+
+```sh
+python tools/measure_ota_delta.py old-s3.ota new-s3.ota
+```
+
 ## Pending evidence and release gates
 
 The [current board report](2026-11-24-board-bringup.md) establishes Thread attachment
@@ -264,8 +295,8 @@ for this development image. Mesh forwarding performance, Wi-Fi RF inactivity,
 device-type conformance and a full review of HA composition/grouping
 remain open. The single-TRV tests above record BLE command durations,
 position feedback and setpoint readback. Four-TRV latency and concurrency,
-RF coexistence under Thread traffic, persistence through OTA, Matter Server
-9.3.0 OTA import/install/rollback, maintenance parity, TRV updates and the
+RF coexistence under Thread traffic, multi-TRV persistence through OTA, interrupted downloads
+and induced rollback, maintenance parity, TRV updates and the
 14-day pilot still require validation.
 The [capability matrix](../matter-mapping.md) identifies unresolved standard mappings.
 
