@@ -274,8 +274,14 @@ including its 64-byte base-hash header. At the observed rate the transfer
 alone would take about 50 seconds. Other local release pairs produced 102,997
 bytes (0.2.0 → 0.3.0) and 106,816 bytes (0.3.0 → 0.3.1). Patch size depends
 on how much the linked application changes. S3 0.3.2 accepts full images.
-These measurements establish patch size; wireless patch installation and
-timing require a capable receiver.
+The 0.4.0-rc.1 receiver was subsequently installed over USB2 after a verified
+backup of the active 0.3.2 slot. It returned as a Thread router with Wi-Fi
+uninitialized. The original Matter endpoint and BLE enrollment were recovered,
+with a confirmed 0% opening sampled 1.853 seconds earlier and valve-only
+operation preserved. For that exact receiver, the 0.4.0 patch is 26,181
+bytes including its Matter wrapper, compared with 1,658,577 bytes for the
+full wrapper. The generator reconstructed the target byte for byte.
+On-device patch transfer, timing and restart are separate measurements.
 
 To reproduce the size check, run the following in a Python environment with
 `detools==0.52.0` and two locally built S3 Matter images. The tool verifies
