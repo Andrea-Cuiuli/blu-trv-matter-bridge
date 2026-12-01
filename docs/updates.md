@@ -47,6 +47,9 @@ inactive slot and validates it before selecting it for boot. A patch uses the
 standard Matter OTA transfer over the existing Thread network.
 
 Generate a patch from the exact distributed full images of two releases.
+For an older development checkout, back up the generated `firmware/sdkconfig`
+and regenerate it from this version's defaults using `idf.py -C firmware set-target esp32s3`
+before building. The wrapper checks that patch reception is enabled.
 Rebuilding the base from its tag can produce different bytes. Keep the two
 original wrappers. In these commands set BASE and TARGET to their paths
 relative to the project root.

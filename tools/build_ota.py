@@ -23,6 +23,11 @@ def main():
     )[1]
     if desc["project_name"] != "shelly_blu_bridge" or desc["target"] != "esp32s3":
         raise ValueError("Expected a BLU TRV Bridge ESP32-S3 application build.")
+    if int(version) >= 6 and not config.get("ENABLE_DELTA_OTA"):
+        raise ValueError(
+            "This software version requires the delta receiver. Regenerate firmware/sdkconfig "
+            "from the project defaults and rebuild before wrapping the application."
+        )
     tool = (
         Path(os.environ["ESP_MATTER_PATH"])
         / "connectedhomeip/connectedhomeip/src/app/ota_image_tool.py"
