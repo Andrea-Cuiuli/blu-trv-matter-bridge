@@ -11,7 +11,7 @@
     "connectedhomeip": "0998b87db7aeed765852b778e79cb7d2afb1f909",
     "openthread": "43cc05a9bcf780bd758bad53d897e2d88cf8cb75",
     "nimble": "544bb668add673bc8ab66877773cfa86067df1ea",
-    "dockerfile_sha256": "a43d8074522de230bb3705ee1d75e39b99638e755baa229be73db962db1e99bf",
+    "dockerfile_sha256": "6db51b85ad55ce200671a0ed616cb5d0c0ba897d03f2e89d88d27bbfc63b24e9",
     "python_tools_sha256": "a45cd80056b2b0d8da82a6f9a407902521cbc539b7d1f267a586b5e1c49ee200",
     "patches": [
       {
@@ -23,6 +23,11 @@
         "path": ".devcontainer/patches/connectedhomeip-valve-level-range.patch",
         "sha256": "9f6250192c89c1a080189018b929e550712c8082165ae6048090d8b40587634c",
         "reason": "Enforce the Matter percentage upper bound before accepting native valve commands or DefaultOpenLevel writes"
+      },
+      {
+        "path": ".devcontainer/patches/connectedhomeip-full-and-delta.patch",
+        "sha256": "848bdf8da5c1aab829a3a50587731fb839e765c2152c78a1387517bc17324612",
+        "reason": "Accept full and exact-base delta S3 Matter payloads and validate the reconstructed application before selecting its partition"
       }
     ]
   },
@@ -738,7 +743,7 @@
   ],
   "application": {
     "path": "firmware/build/shelly_blu_bridge.bin",
-    "sha256": "8c004cf49e8b998d16a778eb6fbac7355c4fe10130b264cfc7226e780f04345d"
+    "sha256": "450fc24b1a66f1908383312ae1521ea19c26f01bee3e4d8082ac3c577eb02047"
   },
   "build_components": [
     "app_update",
@@ -960,7 +965,7 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/chip/lib/libCHIP.a",
-      "sha256": "150d762dff063eaa91698e519843a7da971fdd587ea072b294e888f6dc68544c",
+      "sha256": "fcc89ce620942a65fe81b7fdad90ba17a45cbcafa1e89bc5a8a2df80db0490ec",
       "notice_review": "required"
     },
     {
@@ -996,13 +1001,13 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_app_format/libesp_app_format.a",
-      "sha256": "10a6b7c5c504bce59f5cee3675c1cf39b4259a1649c13ee987f7c0b4a48f1611",
+      "sha256": "58f81a47781aeec1b0706e448881ad12a83d3e5a8a5a7e878d575a8886aeee09",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_bootloader_format/libesp_bootloader_format.a",
-      "sha256": "441a1f860044e16fb736d29a8885298081a06cf3efabc7f981809f6d3c343371",
+      "sha256": "cb837c8caaedd96f7a81ec81de7bb8b80512523d80a62104c01f95fedac7ac43",
       "notice_review": "required"
     },
     {
@@ -1194,7 +1199,7 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_matter/libesp_matter.a",
-      "sha256": "426672abf0786b5d30ba6d4943995135fe5e8cac4ad9c5351dd2c6b7db672e8a",
+      "sha256": "a2509acbfcd8f1330572d41181c7c9e1c5b5f834df9056acb6d37e783a2ff5d4",
       "notice_review": "required"
     },
     {
@@ -1350,7 +1355,7 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/main/libmain.a",
-      "sha256": "0aa980bb13d6a0b62d95ace8463c6be4a8eecc5b0d6af385674b02346c17e99c",
+      "sha256": "6f93388fcf821483616490659d70521f5930d4ece12d7ff08089a48cc8d5d741",
       "notice_review": "required"
     },
     {
@@ -1392,7 +1397,7 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/openthread/libopenthread.a",
-      "sha256": "c58acada0e6dd6fee5d15bb809ebee855fc005720a53b2353517343db20329c7",
+      "sha256": "9cce0e75c7e158d8158687caba92f5d800ff816ba11aa12e5338cd612ff0f803",
       "notice_review": "required"
     },
     {
@@ -3678,6 +3683,10 @@
       "sha256": "287f09e6546a9610f949f89e8fb937cacfeabd7bfaa8c8a0c18312193bf04ad3"
     },
     {
+      "path": "third_party/heatshrink/LICENSE",
+      "sha256": "f41cc7241aea5951c2834ca86050c6bf094b223597830ab6e7b040d0dbd131df"
+    },
+    {
       "path": "registry/espressif/cjson/LICENSE",
       "sha256": "a36dda207c36db5818729c54e7ad4e8b0c6fba847491ba64f372c1a2037b6d5c"
     },
@@ -3718,7 +3727,7 @@
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
     }
   ],
-  "modifications": "Official Matter container extended with pinned ESP-IDF source/tool and Python environment updates; ESP-Matter const log-tag and connectedhomeip valve-range patches recorded in toolchain lock",
+  "modifications": "Official Matter container extended with pinned ESP-IDF source/tool and Python environment updates; ESP-Matter const log-tag and connectedhomeip valve-range and full/delta OTA patches recorded in toolchain lock",
   "license_review_complete": false,
   "remaining_review": [
     "Verify all linked transitive components and embedded headers against notices",

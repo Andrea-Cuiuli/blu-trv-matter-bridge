@@ -5,6 +5,7 @@
 #include "matter_trv_position.h"
 #include "trv_gatt_probe.h"
 #include "trv_valve_cluster.h"
+#include <app/clusters/ota-requestor/OTARequestorInterface.h>
 #include <app/clusters/valve-configuration-and-control-server/CodegenIntegration.h>
 #include <app/server/CommissioningWindowManager.h>
 #include <app/server/Server.h>
@@ -14,6 +15,7 @@
 #include <cstring>
 #include <data_model_provider/esp_matter_data_model_provider.h>
 #include <driver/gpio.h>
+#include <esp_app_desc.h>
 #include <esp_console.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -374,6 +376,14 @@ static int sim_valve_command(int argc, char **argv) {
     return 0;
 }
 static void show_simulator_state(intptr_t) {
+    auto *requestor = chip::GetRequestorInstance();
+    const auto *partition = esp_ota_get_running_partition();
+    esp_ota_img_states_t state;
+    const int boot_state = esp_ota_get_state_partition(partition, &state) == ESP_OK ? int(state) : -1;
+    std::printf("S3 firmware=%s slot=%s boot_state=%d ota_state=%d uptime_ms=%llu\n",
+                esp_app_get_description()->version, partition->label, boot_state,
+                requestor ? int(requestor->GetCurrentUpdateState()) : -1,
+                static_cast<unsigned long long>(now_ms()));
     char product_name[33]{};
     auto *info = chip::DeviceLayer::GetDeviceInstanceInfoProvider();
     if (info && info->GetProductName(product_name, sizeof(product_name)) == CHIP_NO_ERROR)

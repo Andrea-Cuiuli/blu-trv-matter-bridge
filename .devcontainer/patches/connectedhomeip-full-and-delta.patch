@@ -1,0 +1,436 @@
+BLU TRV Bridge modification: accept full or source-bound delta OTA; reset decoder state per transfer and validate the reconstructed app before activation.
+
+--- a/src/platform/ESP32/OTAImageProcessorImpl.cpp
++++ b/src/platform/ESP32/OTAImageProcessorImpl.cpp
+@@ -34,6 +34,8 @@
+ 
+ #ifdef CONFIG_ENABLE_DELTA_OTA
+ #include <esp_delta_ota.h>
++#include <esp_app_desc.h>
++#include <algorithm>
+ #endif // CONFIG_ENABLE_DELTA_OTA
+ 
+ #define TAG "OTAImageProcessor"
+@@ -135,16 +137,6 @@
+ }
+ 
+ #ifdef CONFIG_ENABLE_DELTA_OTA
+-bool OTAImageProcessorImpl::VerifyChipId(esp_chip_id_t chipId)
+-{
+-    if (chipId != CONFIG_IDF_FIRMWARE_CHIP_ID)
+-    {
+-        ESP_LOGE(TAG, "Mismatch chip id, expected %d, found %d", CONFIG_IDF_FIRMWARE_CHIP_ID, chipId);
+-        return false;
+-    }
+-    return true;
+-}
+-
+ bool OTAImageProcessorImpl::VerifyPatchHeader(void * imgHeaderData)
+ {
+     const uint32_t espDeltaOtaMagic = 0xfccdde10;
+@@ -152,7 +144,8 @@
+     {
+         return false;
+     }
+-    uint32_t recvMagic = *(uint32_t *) imgHeaderData;
++    uint32_t recvMagic;
++    memcpy(&recvMagic, imgHeaderData, sizeof(recvMagic));
+     uint8_t * digest   = (uint8_t *) ((uint8_t *) imgHeaderData + 4);
+     if (recvMagic != espDeltaOtaMagic)
+     {
+@@ -160,7 +153,8 @@
+         return false;
+     }
+     uint8_t sha_256[DIGEST_SIZE] = { 0 };
+-    esp_partition_get_sha256(esp_ota_get_running_partition(), sha_256);
++    if (esp_partition_get_sha256(esp_ota_get_running_partition(), sha_256) != ESP_OK)
++        return false;
+     if (memcmp(sha_256, digest, DIGEST_SIZE) != 0)
+     {
+         ESP_LOGE(TAG, "SHA256 of current firmware differs from than in patch header. Invalid patch for current firmware");
+@@ -173,25 +167,16 @@
+ // then validates it via VerifyPatchHeader.
+ esp_err_t OTAImageProcessorImpl::DeltaOTAVerifyHeaderData(const uint8_t * buf, size_t size, int * index)
+ {
+-    static char patchHeader[PATCH_HEADER_SIZE];
+-    static int headerDataRead = 0;
+     if (!patchHeaderVerified)
+     {
+-        if (headerDataRead + size < PATCH_HEADER_SIZE)
+-        {
+-            memcpy(patchHeader + headerDataRead, buf, size);
+-            headerDataRead += size;
+-            return ESP_OK;
+-        }
+-        else
+-        {
+-            *index = PATCH_HEADER_SIZE - headerDataRead;
+-            memcpy(patchHeader + headerDataRead, buf, *index);
+-            headerDataRead = 0;
++        const size_t take = std::min(size, sizeof(patchHeader) - patchHeaderSize);
++        memcpy(patchHeader + patchHeaderSize, buf, take);
++        patchHeaderSize += take;
++        *index = static_cast<int>(take);
++        if (patchHeaderSize == sizeof(patchHeader))
++        {
+             if (!VerifyPatchHeader(patchHeader))
+-            {
+                 return ESP_ERR_INVALID_VERSION;
+-            }
+             patchHeaderVerified = true;
+         }
+     }
+@@ -199,6 +184,52 @@
+ }
+ 
+ void OTAImageProcessorImpl::DeltaOTACleanUp(intptr_t context)
++{
++    auto * self = reinterpret_cast<OTAImageProcessorImpl *>(context);
++    if (self->mDeltaOTAUpdateHandle)
++        esp_delta_ota_deinit(self->mDeltaOTAUpdateHandle);
++    self->mDeltaOTAUpdateHandle = nullptr;
++    self->patchHeaderVerified = false;
++    self->patchHeaderSize = 0;
++    self->payloadKind = PayloadKind::Unknown;
++}
++
++esp_err_t OTAImageProcessorImpl::DeltaOTAReadCallback(uint8_t * buf, size_t size, int srcOffset, void *)
++{
++    if (size == 0 || buf == nullptr || srcOffset < 0)
++    {
++        return ESP_ERR_INVALID_ARG;
++    }
++
++    const esp_partition_t * currentPartition = esp_ota_get_running_partition();
++    if (currentPartition == NULL)
++    {
++        return ESP_FAIL;
++    }
++
++    esp_err_t err = esp_partition_read(currentPartition, srcOffset, buf, size);
++
++    if (err != ESP_OK)
++    {
++        ESP_LOGE(TAG, "esp_partition_read failed (%s)!", esp_err_to_name(err));
++    }
++
++    return err;
++}
++
++esp_err_t OTAImageProcessorImpl::DeltaOTAWriteCallback(const uint8_t * buf, size_t size, void * arg)
++{
++    auto * imageProcessor = reinterpret_cast<OTAImageProcessorImpl *>(arg);
++    if (size <= 0 || buf == NULL)
++    {
++        return ESP_ERR_INVALID_ARG;
++    }
++
++    return esp_ota_write(imageProcessor->mOTAUpdateHandle, buf, size);
++}
++#endif // CONFIG_ENABLE_DELTA_OTA
++
++void OTAImageProcessorImpl::HandlePrepareDownload(intptr_t context)
+ {
+     auto * imageProcessor = reinterpret_cast<OTAImageProcessorImpl *>(context);
+     if (imageProcessor == nullptr)
+@@ -206,95 +237,6 @@
+         ChipLogError(SoftwareUpdate, "ImageProcessor context is null");
+         return;
+     }
+-    imageProcessor->patchHeaderVerified = false;
+-    imageProcessor->chipIdVerified      = false;
+-    return;
+-}
+-
+-esp_err_t OTAImageProcessorImpl::DeltaOTAReadCallback(uint8_t * buf, size_t size, int srcOffset)
+-{
+-    if (size <= 0 || buf == NULL)
+-    {
+-        return ESP_ERR_INVALID_ARG;
+-    }
+-
+-    const esp_partition_t * currentPartition = esp_ota_get_running_partition();
+-    if (currentPartition == NULL)
+-    {
+-        return ESP_FAIL;
+-    }
+-
+-    esp_err_t err = esp_partition_read(currentPartition, srcOffset, buf, size);
+-
+-    if (err != ESP_OK)
+-    {
+-        ESP_LOGE(TAG, "esp_partition_read failed (%s)!", esp_err_to_name(err));
+-    }
+-
+-    return err;
+-}
+-
+-esp_err_t OTAImageProcessorImpl::DeltaOTAWriteCallback(const uint8_t * buf, size_t size, void * arg)
+-{
+-    auto * imageProcessor = reinterpret_cast<OTAImageProcessorImpl *>(arg);
+-    if (size <= 0 || buf == NULL)
+-    {
+-        return ESP_ERR_INVALID_ARG;
+-    }
+-
+-    int index                 = 0;
+-    static int headerDataRead = 0;
+-    static char headerData[IMG_HEADER_LEN];
+-
+-    if (!imageProcessor->chipIdVerified)
+-    {
+-        if (headerDataRead + size - index <= IMG_HEADER_LEN)
+-        {
+-            memcpy(headerData + headerDataRead, buf, size - index);
+-            headerDataRead += size - index;
+-            return ESP_OK;
+-        }
+-        else
+-        {
+-            index = IMG_HEADER_LEN - headerDataRead;
+-            memcpy(headerData + headerDataRead, buf, index);
+-
+-            esp_image_header_t * header = (esp_image_header_t *) headerData;
+-            headerDataRead              = 0;
+-            if (!VerifyChipId(header->chip_id))
+-            {
+-                return ESP_ERR_INVALID_VERSION;
+-            }
+-            imageProcessor->chipIdVerified = true;
+-
+-            // Write data in headerData buffer.
+-            esp_err_t err = esp_ota_write(imageProcessor->mOTAUpdateHandle, headerData, IMG_HEADER_LEN);
+-            if (err != ESP_OK)
+-            {
+-                ESP_LOGE(TAG, "esp_ota_write failed (%s)!", esp_err_to_name(err));
+-                return err;
+-            }
+-        }
+-    }
+-
+-    esp_err_t err = esp_ota_write(imageProcessor->mOTAUpdateHandle, buf + index, size - index);
+-    if (err != ESP_OK)
+-    {
+-        ESP_LOGE(TAG, "esp_ota_write failed (%s)!", esp_err_to_name(err));
+-    }
+-
+-    return err;
+-}
+-#endif // CONFIG_ENABLE_DELTA_OTA
+-
+-void OTAImageProcessorImpl::HandlePrepareDownload(intptr_t context)
+-{
+-    auto * imageProcessor = reinterpret_cast<OTAImageProcessorImpl *>(context);
+-    if (imageProcessor == nullptr)
+-    {
+-        ChipLogError(SoftwareUpdate, "ImageProcessor context is null");
+-        return;
+-    }
+     else if (imageProcessor->mDownloader == nullptr)
+     {
+         ChipLogError(SoftwareUpdate, "mDownloader is null");
+@@ -307,13 +249,8 @@
+         TEMPORARY_RETURN_IGNORED imageProcessor->mDownloader->OnPreparedForDownload(CHIP_ERROR_INTERNAL);
+         return;
+     }
+-#ifdef CONFIG_ENABLE_DELTA_OTA
+-    // New image size is unknown for delta OTA, so we use OTA_SIZE_UNKNOWN flag.
+-    esp_err_t err = esp_ota_begin(imageProcessor->mOTAUpdatePartition, OTA_SIZE_UNKNOWN, &(imageProcessor->mOTAUpdateHandle));
+-#else
+     esp_err_t err =
+         esp_ota_begin(imageProcessor->mOTAUpdatePartition, OTA_WITH_SEQUENTIAL_WRITES, &(imageProcessor->mOTAUpdateHandle));
+-#endif // CONFIG_ENABLE_DELTA_OTA
+ 
+     if (err != ESP_OK)
+     {
+@@ -321,19 +258,11 @@
+         return;
+     }
+ #ifdef CONFIG_ENABLE_DELTA_OTA
+-    imageProcessor->deltaOtaCfg.user_data               = imageProcessor,
+-    imageProcessor->deltaOtaCfg.read_cb                 = &(imageProcessor->DeltaOTAReadCallback),
+-    imageProcessor->deltaOtaCfg.write_cb_with_user_data = &(imageProcessor->DeltaOTAWriteCallback),
+-
+-    imageProcessor->mDeltaOTAUpdateHandle = esp_delta_ota_init(&imageProcessor->deltaOtaCfg);
+-    if (imageProcessor->mDeltaOTAUpdateHandle == NULL)
+-    {
+-        ChipLogError(SoftwareUpdate, "esp_delta_ota_init failed");
+-        LogErrorOnFailure(imageProcessor->mDownloader->OnPreparedForDownload(CHIP_ERROR_INTERNAL));
+-        return;
+-    }
+-#endif // CONFIG_ENABLE_DELTA_OTA
+-
++    DeltaOTACleanUp(context);
++    imageProcessor->imageValidated = false;
++    imageProcessor->expectedVersion[0] = 0;
++    imageProcessor->mParams = {};
++#endif
+ #ifdef CONFIG_ENABLE_ENCRYPTED_OTA
+     CHIP_ERROR chipError = imageProcessor->DecryptStart();
+     if (chipError != CHIP_NO_ERROR)
+@@ -374,26 +303,26 @@
+ #endif // CONFIG_ENABLE_ENCRYPTED_OTA
+ 
+ #ifdef CONFIG_ENABLE_DELTA_OTA
+-    esp_err_t err = esp_delta_ota_finalize(imageProcessor->mDeltaOTAUpdateHandle);
+-    if (err != ESP_OK)
+-    {
+-        ESP_LOGE(TAG, "esp_delta_ota_finalize() failed (%s)!", esp_err_to_name(err));
++    esp_err_t err = ESP_OK;
++    if (imageProcessor->payloadKind == PayloadKind::Unknown ||
++        imageProcessor->mParams.downloadedBytes != imageProcessor->mParams.totalFileBytes)
++        err = ESP_ERR_INVALID_SIZE;
++    if (err == ESP_OK && imageProcessor->payloadKind == PayloadKind::Delta)
++        err = imageProcessor->patchHeaderVerified && imageProcessor->mDeltaOTAUpdateHandle
++            ? esp_delta_ota_finalize(imageProcessor->mDeltaOTAUpdateHandle) : ESP_ERR_INVALID_SIZE;
++    if (err == ESP_OK)
++        err = esp_ota_end(imageProcessor->mOTAUpdateHandle);
++    else
+         esp_ota_abort(imageProcessor->mOTAUpdateHandle);
+-        LogErrorOnFailure(imageProcessor->ReleaseBlock());
+-        PostOTAStateChangeEvent(DeviceLayer::kOtaDownloadFailed);
+-    }
+-
+-    err = esp_delta_ota_deinit(imageProcessor->mDeltaOTAUpdateHandle);
+-    if (err != ESP_OK)
+-    {
+-        ESP_LOGE(TAG, "esp_delta_ota_deinit() failed (%s)!", esp_err_to_name(err));
+-        esp_ota_abort(imageProcessor->mOTAUpdateHandle);
+-        LogErrorOnFailure(imageProcessor->ReleaseBlock());
+-        PostOTAStateChangeEvent(DeviceLayer::kOtaDownloadFailed);
+-    }
+-
+-    err = esp_ota_end(imageProcessor->mOTAUpdateHandle);
+-    DeltaOTACleanUp(reinterpret_cast<intptr_t>(imageProcessor));
++    DeltaOTACleanUp(context);
++    esp_app_desc_t desc{};
++    if (err == ESP_OK)
++        err = esp_ota_get_partition_description(imageProcessor->mOTAUpdatePartition, &desc);
++    if (err == ESP_OK &&
++        (strncmp(desc.project_name, esp_app_get_description()->project_name, sizeof(desc.project_name)) != 0 ||
++         strncmp(desc.version, imageProcessor->expectedVersion, sizeof(desc.version)) != 0))
++        err = ESP_ERR_INVALID_VERSION;
++    imageProcessor->imageValidated = err == ESP_OK;
+ #else
+     esp_err_t err = ESP_OK;
+ #ifdef CONFIG_OPENTHREAD_BORDER_ROUTER
+@@ -439,7 +368,8 @@
+ #endif // CONFIG_ENABLE_ENCRYPTED_OTA
+ 
+ #ifdef CONFIG_ENABLE_DELTA_OTA
+-    DeltaOTACleanUp(reinterpret_cast<intptr_t>(imageProcessor));
++    DeltaOTACleanUp(context);
++    imageProcessor->imageValidated = false;
+ #endif // CONFIG_ENABLE_DELTA_OTA
+ 
+ #ifdef CONFIG_OPENTHREAD_BORDER_ROUTER
+@@ -497,20 +427,38 @@
+ #endif // CONFIG_ENABLE_ENCRYPTED_OTA
+ 
+ #ifdef CONFIG_ENABLE_DELTA_OTA
+-
+-    int index = 0;
+-    err       = imageProcessor->DeltaOTAVerifyHeaderData(blockToWrite.data(), blockToWrite.size(), &index);
+-
+-    if (err != ESP_OK)
+-    {
+-        ESP_LOGE(TAG, "Header data verification failed (%s)", esp_err_to_name(err));
+-        imageProcessor->mDownloader->EndDownload(CHIP_ERROR_INVALID_SIGNATURE);
+-        PostOTAStateChangeEvent(DeviceLayer::kOtaDownloadFailed);
+-        return;
+-    }
+-
+-    // Apply the patch and writes that data to the passive partition.
+-    err = esp_delta_ota_feed_patch(imageProcessor->mDeltaOTAUpdateHandle, blockToWrite.data() + index, blockToWrite.size() - index);
++    err = ESP_OK;
++    if (!blockToWrite.empty())
++    {
++        if (imageProcessor->payloadKind == PayloadKind::Unknown)
++        {
++            if (blockToWrite.data()[0] == ESP_IMAGE_HEADER_MAGIC)
++                imageProcessor->payloadKind = PayloadKind::Full;
++            else if (blockToWrite.data()[0] == 0x10)
++            {
++                imageProcessor->payloadKind = PayloadKind::Delta;
++                esp_delta_ota_cfg_t cfg{};
++                cfg.user_data = imageProcessor;
++                cfg.read_cb_with_user_data = DeltaOTAReadCallback;
++                cfg.write_cb_with_user_data = DeltaOTAWriteCallback;
++                imageProcessor->mDeltaOTAUpdateHandle = esp_delta_ota_init(&cfg);
++                if (!imageProcessor->mDeltaOTAUpdateHandle)
++                    err = ESP_ERR_NO_MEM;
++            }
++            else
++                err = ESP_ERR_INVALID_ARG;
++        }
++        if (err == ESP_OK && imageProcessor->payloadKind == PayloadKind::Full)
++            err = esp_ota_write(imageProcessor->mOTAUpdateHandle, blockToWrite.data(), blockToWrite.size());
++        else if (err == ESP_OK)
++        {
++            int index = 0;
++            err = imageProcessor->DeltaOTAVerifyHeaderData(blockToWrite.data(), blockToWrite.size(), &index);
++            if (err == ESP_OK && imageProcessor->patchHeaderVerified && static_cast<size_t>(index) < blockToWrite.size())
++                err = esp_delta_ota_feed_patch(imageProcessor->mDeltaOTAUpdateHandle, blockToWrite.data() + index,
++                                               blockToWrite.size() - index);
++        }
++    }
+ #else
+ #ifdef CONFIG_OPENTHREAD_BORDER_ROUTER
+     if (imageProcessor->mOtaRcpDelegate)
+@@ -550,6 +498,13 @@
+ {
+     PostOTAStateChangeEvent(DeviceLayer::kOtaApplyInProgress);
+     auto * imageProcessor = reinterpret_cast<OTAImageProcessorImpl *>(context);
++#ifdef CONFIG_ENABLE_DELTA_OTA
++    if (!imageProcessor->imageValidated)
++    {
++        PostOTAStateChangeEvent(DeviceLayer::kOtaApplyFailed);
++        return;
++    }
++#endif
+     esp_err_t err         = esp_ota_set_boot_partition(imageProcessor->mOTAUpdatePartition);
+     if (err != ESP_OK)
+     {
+@@ -620,6 +575,15 @@
+         VerifyOrReturnError(error != CHIP_ERROR_BUFFER_TOO_SMALL, CHIP_NO_ERROR);
+         ReturnErrorOnFailure(error);
+ 
++#ifdef CONFIG_ENABLE_DELTA_OTA
++        VerifyOrReturnError(header.mSoftwareVersionString.size() > 0 &&
++                            header.mSoftwareVersionString.size() < sizeof(expectedVersion) &&
++                            !memchr(header.mSoftwareVersionString.data(), 0, header.mSoftwareVersionString.size()) &&
++                            GetRequestorInstance() && header.mSoftwareVersion == GetRequestorInstance()->GetTargetVersion(),
++                            CHIP_ERROR_INVALID_ARGUMENT);
++        memcpy(expectedVersion, header.mSoftwareVersionString.data(), header.mSoftwareVersionString.size());
++        expectedVersion[header.mSoftwareVersionString.size()] = 0;
++#endif
+         mParams.totalFileBytes = header.mPayloadSize;
+         mHeaderParser.Clear();
+     }
+--- a/src/platform/ESP32/OTAImageProcessorImpl.h
++++ b/src/platform/ESP32/OTAImageProcessorImpl.h
+@@ -83,16 +83,19 @@
+     const esp_partition_t * mOTAUpdatePartition = nullptr;
+     esp_ota_handle_t mOTAUpdateHandle;
+ #ifdef CONFIG_ENABLE_DELTA_OTA
+-    esp_delta_ota_handle_t mDeltaOTAUpdateHandle;
+-    esp_delta_ota_cfg_t deltaOtaCfg;
++    enum class PayloadKind { Unknown, Full, Delta };
++    PayloadKind payloadKind = PayloadKind::Unknown;
++    esp_delta_ota_handle_t mDeltaOTAUpdateHandle = nullptr;
++    uint8_t patchHeader[64]{};
++    size_t patchHeaderSize = 0;
++    char expectedVersion[32]{};
++    bool imageValidated = false;
+     bool patchHeaderVerified = false;
+-    bool chipIdVerified      = false;
+ 
+     static void DeltaOTACleanUp(intptr_t context);
+-    static bool VerifyChipId(esp_chip_id_t chipId);
+     static bool VerifyPatchHeader(void * imgHeaderData);
+     esp_err_t DeltaOTAVerifyHeaderData(const uint8_t * buf, size_t size, int * index);
+-    static esp_err_t DeltaOTAReadCallback(uint8_t * buf_p, size_t size, int src_offset);
++    static esp_err_t DeltaOTAReadCallback(uint8_t * buf_p, size_t size, int src_offset, void * context);
+     static esp_err_t DeltaOTAWriteCallback(const uint8_t * buf_p, size_t size, void * arg);
+ #endif // CONFIG_ENABLE_DELTA_OTA
+     OTAImageHeaderParser mHeaderParser;

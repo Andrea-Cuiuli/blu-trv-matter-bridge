@@ -27,6 +27,18 @@ The modified function carries a change notice; its
 hash and included in the inventory. The application does not initialize a cloud
 client or HTTP service.
 
+The ESP32 OTA processor in connectedhomeip accepts full application images and
+Espressif patches, checks the running base hash and validates the reconstructed
+application before boot selection. The SDK modification is recorded in the
+[receiver patch](.devcontainer/patches/connectedhomeip-full-and-delta.patch).
+
+The S3 links unmodified ESP Delta OTA 1.1.4 with its vendored detools decoder
+(BSD-2-Clause) and heatshrink 0.4.1 (ISC). The inventory includes the registry
+component's licenses and the [heatshrink copyright and permission notice](third_party/heatshrink/LICENSE).
+The optional host patch generator uses detools 0.52.0 with the
+[locked Python packages](tools/ota-patch-requirements.txt).
+[Espressif component](https://components.espressif.com/components/espressif/esp_delta_ota/versions/1.1.4) · [detools](https://github.com/eerimoq/detools/tree/0.52.0) · [heatshrink](https://github.com/atomicobject/heatshrink/tree/v0.4.1)
+
 The resolved registry set has five components: cJSON (MIT), ESP Delta OTA,
 ESP Encrypted Image, ESP Secure Certificate Manager and mDNS (Apache-2.0 root
 licenses). Retain their complete license texts and any nested component notices.

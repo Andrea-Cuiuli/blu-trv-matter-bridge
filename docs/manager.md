@@ -65,7 +65,7 @@ From the repository root, build the S3 OTA image locally:
 ./tools/dev.sh python3 tools/build_ota.py
 ```
 
-The 0.3.2 build produces `firmware/build/blu-trv-bridge-s3-0.3.2.ota` with Matter software version 5. Use an image with a higher software version than the installed firmware.
+The generated file is `firmware/build/blu-trv-bridge-s3-<version>.ota`. For a bridge running Matter software version 6 or later, the manager also accepts a smaller update for the exact installed base. Select the corresponding `-from-N.ota` file and use the same import and install controls. [Build and select a wireless patch](updates.md#smaller-wireless-updates)
 
 ## Validation
 

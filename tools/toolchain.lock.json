@@ -9,7 +9,7 @@
   "connectedhomeip": "0998b87db7aeed765852b778e79cb7d2afb1f909",
   "openthread": "43cc05a9bcf780bd758bad53d897e2d88cf8cb75",
   "nimble": "544bb668add673bc8ab66877773cfa86067df1ea",
-  "dockerfile_sha256": "a43d8074522de230bb3705ee1d75e39b99638e755baa229be73db962db1e99bf",
+  "dockerfile_sha256": "6db51b85ad55ce200671a0ed616cb5d0c0ba897d03f2e89d88d27bbfc63b24e9",
   "python_tools_sha256": "a45cd80056b2b0d8da82a6f9a407902521cbc539b7d1f267a586b5e1c49ee200",
   "patches": [
     {
@@ -21,6 +21,11 @@
       "path": ".devcontainer/patches/connectedhomeip-valve-level-range.patch",
       "sha256": "9f6250192c89c1a080189018b929e550712c8082165ae6048090d8b40587634c",
       "reason": "Enforce the Matter percentage upper bound before accepting native valve commands or DefaultOpenLevel writes"
+    },
+    {
+      "path": ".devcontainer/patches/connectedhomeip-full-and-delta.patch",
+      "sha256": "848bdf8da5c1aab829a3a50587731fb839e765c2152c78a1387517bc17324612",
+      "reason": "Accept full and exact-base delta S3 Matter payloads and validate the reconstructed application before selecting its partition"
     }
   ]
 }

@@ -16,8 +16,8 @@ that metadata agrees with the image, publish checksums and include notices. Sign
 anti-rollback policy, trust provisioning and recovery are required before production.
 Default SDK development credentials are unsuitable for a production release.
 
-Importing copies the image to Matter Server. Installing then transfers the full
-S3 application across Thread. This build uses the SDK's receiver-driven
+Importing copies the image to Matter Server. Installing a full image transfers the whole
+S3 application across Thread. The bridge uses the SDK's receiver-driven
 transfer with a maximum block size of 1,024 bytes. The 1,651,793-byte 0.3.2
 image therefore takes at least 1,614 blocks. The ESP32 requestor writes each
 received block to flash and requests the next one. During this stage HA shows the installed
@@ -33,6 +33,36 @@ verify the previous application returns. In the prototype the image is marked va
 only after model and Thread initialization, a complete state publication and BLE host
 synchronization succeed. That boot check alone does not prove network or valve health.
 Qualify the health policy on hardware before relying on rollback.
+
+## Smaller wireless updates
+
+S3 software version 6 (0.4.0-rc.1) introduces the dual-format receiver.
+A bridge running an earlier release needs one full image to gain patch support.
+After that, import a patch for its installed build in **Bridge firmware**, check
+the offered version, and confirm installation as usual. The filename ends in
+`-from-N.ota`, where N is the installed numeric Matter software version. Use
+the full image when the installed build has a different hash, even if it has the
+same version label. The receiver writes the reconstructed application into the
+inactive slot and validates it before selecting it for boot. A patch uses the
+standard Matter OTA transfer over the existing Thread network.
+
+Generate a patch from the exact distributed full images of two releases.
+Rebuilding the base from its tag can produce different bytes. Keep the two
+original wrappers. In these commands set BASE and TARGET to their paths
+relative to the project root.
+
+```sh
+./tools/dev.sh python3 -m pip install --target /workspace/.cache/ota-tools -r tools/ota-patch-requirements.txt
+./tools/dev.sh env PYTHONPATH=/workspace/.cache/ota-tools python3 tools/build_delta_ota.py "$BASE" "$TARGET"
+```
+
+The generator verifies both full wrappers, reconstructs the target byte for byte,
+and sets both Matter applicability bounds to the source version. Import only the
+chosen variant for the update. If a patch fails the base check, import the full
+image for that target and retry. A patch derived offline from 0.3.1 and 0.3.2
+was 53,431 bytes before Matter wrapping, versus 1,651,712 application bytes.
+Transfer time depends on patch size, flash writes and Thread conditions.
+[Physical full-image timing](validation/results.md#physical-gateway-ota)
 
 ## TRV vendor firmware
 

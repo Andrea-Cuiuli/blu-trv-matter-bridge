@@ -66,6 +66,7 @@ for name, path in (("esp-idf", idf), ("esp-matter", matter)):
             shutil.copyfile(p, target)
             licenses.append({"path": f"{name}/{filename}", "sha256": sha(p)})
 collect(matter / "connectedhomeip/connectedhomeip", "connectedhomeip")
+collect(root / "third_party", "third_party")
 components = []
 for name, item in registry["dependencies"].items():
     if name == "idf":
@@ -107,7 +108,7 @@ report = {"schema": 1, "toolchain": lock, "sdks": sdks, "registry_components": c
           "application": {"path": "firmware/build/shelly_blu_bridge.bin",
                           "sha256": sha(Path("firmware/build/shelly_blu_bridge.bin"))},
           "build_components": project["build_components"], "loaded_archives": archives,
-          "license_files": licenses, "modifications": "Official Matter container extended with pinned ESP-IDF source/tool and Python environment updates; ESP-Matter const log-tag and connectedhomeip valve-range patches recorded in toolchain lock",
+          "license_files": licenses, "modifications": "Official Matter container extended with pinned ESP-IDF source/tool and Python environment updates; ESP-Matter const log-tag and connectedhomeip valve-range and full/delta OTA patches recorded in toolchain lock",
           "license_review_complete": False,
           "remaining_review": ["Verify all linked transitive components and embedded headers against notices",
                                "Review distributed binary-library and compiler runtime license obligations",

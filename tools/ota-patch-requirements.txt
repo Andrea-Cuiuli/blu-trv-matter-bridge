@@ -1,0 +1,8 @@
+# Optional host tools for the Espressif heatshrink patch format.
+bitstruct==8.24.0
+detools==0.52.0
+heatshrink2==0.15.0
+humanfriendly==10.0
+lz4==4.4.5
+pyelftools==0.33
+zstandard==0.25.0
