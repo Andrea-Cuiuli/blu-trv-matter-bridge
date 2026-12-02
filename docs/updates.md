@@ -7,7 +7,7 @@ S3 application slots and OTA metadata support IDF boot rollback. H2 RCP firmware
 pinned and USB-updatable; it is not embedded in the S3 OTA image. Never erase NVS or
 `bridge_store` during an application update.
 
-The [HA manager](manager.md#update-firmware) implements local image import, version selection, installation requests and running-version verification using the API shipped with JavaScript Matter Server 9.3.0. Controller fixtures cover these calls. A full 0.3.1 → 0.3.2 installation and an exact-base 0.4.0-rc.1 → 0.4.0 patch both passed on 9.3.0 with the enrolled TRV recovered. Interrupted installation and induced rollback remain validation gates. [Physical update](validation/results.md#physical-gateway-ota) [Matter Server 9.3.0](https://github.com/home-assistant/app-matter-server/releases/tag/9.3.0) · [Controller protocol](https://github.com/matter-js/matterjs-server/blob/v1.5.5/docs/websockets_api.md)
+The [HA manager](manager.md#update-firmware) implements local image import, version selection, installation requests and running-version verification using the API shipped with JavaScript Matter Server 9.3.0. Controller fixtures cover these calls. A full 0.3.1 → 0.3.2 installation and an exact-base 0.4.0-rc.1 → 0.4.0 patch both passed on 9.3.0 with the enrolled TRV recovered. One bridge recovered its enrolled TRV after an interrupted transfer and again after a reset while the new image was pending verification. [Physical update](validation/results.md#physical-gateway-ota) [Matter Server 9.3.0](https://github.com/home-assistant/app-matter-server/releases/tag/9.3.0) · [Controller protocol](https://github.com/matter-js/matterjs-server/blob/v1.5.5/docs/websockets_api.md)
 
 Use the pinned SDK OTA image tool to wrap the S3 application binary with its correct
 vendor/product identifiers, monotonically increasing software version and version
@@ -32,7 +32,10 @@ download and installation separately; boot a deliberately unhealthy test image a
 verify the previous application returns. In the prototype the image is marked valid
 only after model and Thread initialization, a complete state publication and BLE host
 synchronization succeed. That boot check alone does not prove network or valve health.
-Qualify the health policy on hardware before relying on rollback.
+A pending-verification reset exercised the bootloader fallback on one
+commissioned bridge. Resets during boot-selection metadata writes and
+unhealthy behavior after confirmation remain open.
+[Physical recovery test](validation/results.md#interrupted-wireless-update-on-december-2) · [ESP-IDF rollback states](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-reference/system/ota.html#app-rollback)
 
 ## Smaller wireless updates
 

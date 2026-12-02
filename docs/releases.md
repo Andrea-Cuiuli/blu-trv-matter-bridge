@@ -22,6 +22,10 @@ revision separately in release notes. Increment the Matter software version numb
 for each new S3 image. Never reuse a Matter software version number for different
 bytes. Releasing a manager fix requires no S3 rebuild or flash.
 
+The December 2 hardware test used Matter version 8 for the private
+`0.4.1-recovery.1` candidate. The next distinct S3 image must use 9 or higher.
+[Recovery test](validation/results.md#interrupted-wireless-update-on-december-2)
+
 ## Publish a source release
 
 1. Prepare release notes under `docs/releases/vX.Y.Z.md` and set the manager

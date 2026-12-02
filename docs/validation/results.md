@@ -314,6 +314,43 @@ the ESP image digest and round-trips the patch in temporary storage.
 python tools/measure_ota_delta.py old-s3.ota new-s3.ota
 ```
 
+### Interrupted wireless update on December 2
+
+A commissioned S3 running 0.4.0 in `ota_0` received a private 46,131-byte
+patch from the HA manager. The candidate, `0.4.1-recovery.1` (Matter version
+8), applied only to the exact version 7 image. The host decoder reproduced
+the complete target SHA-256
+`5190efd8d5152e4f03eb27403ccc94e81677d9af3b72bb154fd4b957a1946e20`.
+The private build paused for up to 30 seconds before initializing the
+application on a pending-verification boot. Once the window expires, the
+fixture continues into the normal application startup code.
+
+The S3 entered the ROM loader 13 seconds after its first observed Downloading
+state. Two flash reads established that the transfer had written part of the
+candidate into `ota_1`. Its first 512 bytes matched the target application
+and its last 256 bytes still matched the previous contents of the slot. The test read the partition table and those
+two samples, then released the S3 for normal boot.
+
+The original 0.4.0 slot reported Valid and Idle. About six seconds after
+interruption, the bridge was a Thread router with Wi-Fi uninitialized and
+had recovered the verified identity on endpoint 11. The fresh BLE reading
+was 0% open, 0.7 seconds old, with automatic regulation off.
+
+The operator retried the same imported image. After about 59 seconds from
+Downloading to Applying, the candidate booted from `ota_1` and reported
+`ESP_OTA_IMG_PENDING_VERIFY`. A USB2 reset during its observation window
+exercised the S3 bootloader's rollback path. The original 0.4.0 in `ota_0`
+reported Valid and Idle 2.5 seconds after reset. At 7.5 seconds the router
+reported the original endpoint identity and another bonded reading of 0%,
+1.5 seconds old, with regulation still off. Both recoveries used the
+existing application and enrollment without a repair flash or recommissioning.
+The operator confirmed HA showed **Online**, **S3 firmware 0.4.0**, **Update
+state Idle** and **Last install requested: 0.4.1-recovery.1** after rollback.
+
+These tests cover a mid-download reset and a reset before first-boot
+confirmation. They leave resets during boot-selection metadata writes,
+runtime failures after confirmation and recovery with four TRVs untested.
+
 ## Pending evidence and release gates
 
 The [current board report](2026-11-24-board-bringup.md) establishes Thread attachment
@@ -324,8 +361,8 @@ for this development image. Mesh forwarding performance, Wi-Fi RF inactivity,
 device-type conformance and a full review of HA composition/grouping
 remain open. The single-TRV tests above record BLE command durations,
 position feedback and setpoint readback. Four-TRV latency and concurrency,
-RF coexistence under Thread traffic, multi-TRV persistence through OTA, interrupted downloads
-and induced rollback, maintenance parity, TRV updates and the
+RF coexistence under Thread traffic, multi-TRV persistence through OTA,
+maintenance parity, TRV updates and the
 14-day pilot still require validation.
 The [capability matrix](../matter-mapping.md) identifies unresolved standard mappings.
 

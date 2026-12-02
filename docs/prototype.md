@@ -127,5 +127,7 @@ sensor input and TRV updates are pending.
 
 The `ble_scan 10` and `ble_scan status` commands report passive scan results and RSSI
 bounds without addresses or payloads. Scanning and bonded reads have passed after HA
-commissioning. Production credentials, security hardening, full conformance testing
-and OTA rollback qualification remain open.
+commissioning. One bridge passed an interrupted S3 OTA transfer and rolled back
+an unconfirmed candidate with its bonded TRV recovered. Production credentials,
+security hardening, full conformance testing and multi-TRV recovery remain open.
+[Physical OTA recovery](validation/results.md#interrupted-wireless-update-on-december-2)

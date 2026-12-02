@@ -83,4 +83,4 @@ To reproduce the stock Shelly and BT test, use the same HA environment with the 
 PYTHONPATH="/path/to/better_thermostat-2.0.0:." python tests/manager/shelly_compatibility.py
 ```
 
-The next installation checks are HA-triggered enrollment on a spare or deliberately isolated TRV, persistent IKEA sensor assignment and removal, and interrupted S3 OTA and rollback with the same bonded identities. Run the four-TRV and 14-day pilot after the one-TRV checks. [Hardware validation results](validation/results.md)
+The next installation checks are HA-triggered enrollment on a spare or deliberately isolated TRV, persistent IKEA sensor assignment and removal, and OTA recovery with multiple bonded TRVs. Run the four-TRV and 14-day pilot after the one-TRV checks. [Hardware validation results](validation/results.md)
