@@ -88,7 +88,19 @@ DataModel::ActionReturnStatus PhysicalThermostat::WriteAttribute(const DataModel
         ReturnErrorOnFailure(in.Decode(value));
         return request(value);
     }
-    // Setpoint control never implicitly enables the TRV's regulator. Reject mode/limit changes.
+    if (r.path.mAttributeId == Attr::SystemMode::Id) {
+        Therm::SystemModeEnum mode;
+        ReturnErrorOnFailure(in.Decode(mode));
+        if (mode != Therm::SystemModeEnum::kHeat && mode != Therm::SystemModeEnum::kOff)
+            return Status::ConstraintError;
+        if (!climate_)
+            return Status::InvalidInState;
+        return queue_trv_maintenance(slot_, id_,
+                                     mode == Therm::SystemModeEnum::kHeat ? TrvMaintenance::regulated
+                                                                          : TrvMaintenance::valve_only)
+                   ? Status::Success
+                   : Status::Busy;
+    }
     return Status::UnsupportedWrite;
 }
 std::optional<DataModel::ActionReturnStatus>

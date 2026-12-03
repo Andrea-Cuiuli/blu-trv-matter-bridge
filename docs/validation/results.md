@@ -377,3 +377,9 @@ workflow results were recorded separately. GitHub's private-repository tier
 returned 403 for branch protection and 404 for private vulnerability reporting.
 See [maintainer responsibilities](../../MAINTAINERS.md) for the public project and
 [development workflows](../development-versions.md) for current CI triggers.
+
+## Wireless TRV maintenance in S3 0.5.0
+
+Local S3 application SHA-256 `de7f67f0b351d3d9ecbae598d42152bf072bbecb494e337c2100af6b4268fb88`. The 128,766-byte Matter patch reconstructed this application from the original 0.4.0 application. The manager accepted the wrapped patch for numeric base 7 and target 9. Native host suites, Python checks, a mobile Chromium panel and a temporary HA Core 2026.11.3 instance with stock Shelly and BT 2.0.0 passed. The HA fixture exercised calibration dispatch, the protected mode switch in both directions, connected-link RSSI, and scoped percentage control. The motor, radio sample and changed regulator mode on installed equipment require separate observations.
+
+For a mounted TRV on permanent power, first verify reachability, current position, mode, calibration and the dBm reading in HA. During a suitable service window, record initial settings, pause the selected room's competing commands, perform one calibration and wait for its receipt, then check reported position and mode. Exercise a deliberate regulator change and restoration, verifying the original setpoint, chosen opening and normal heating control afterward. [TRV maintenance](../manager.md#service-an-enrolled-trv)

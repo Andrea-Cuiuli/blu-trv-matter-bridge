@@ -19,6 +19,7 @@ METHODS = (
     "Shelly.ListMethods",
     "Shelly.GetComponents",
     "BluTrv.GetRemoteConfig",
+    "BluTrv.GetStatus",
     "BluTRV.Call",
     "BluTrv.CheckForUpdates",
 )
@@ -40,10 +41,22 @@ def controllable(row):
     return bool(row and row["identified"] and row["valve_only_ready"])
 
 
+def reachable(row):
+    return controllable(row) or bool(
+        row
+        and row["identified"]
+        and row["available"]
+        and row.get("maintenance")
+        and row["mode"] in (0, 4)
+    )
+
+
 class ShellyEndpoint:
-    def __init__(self, identity, read, write):
+    def __init__(self, identity, read, write, maintenance):
         self.read = read
         self.write = write
+        self.maintenance = maintenance
+        self.previous_mode = None
         self.mac = local_mac("gateway/" + identity)
         self.addr = bytes.fromhex(local_mac("trv/" + identity)).hex(":").upper()
         self.hostname = f"shellyblugwg3-{self.mac.lower()}"
@@ -79,7 +92,7 @@ class ShellyEndpoint:
     def check_request(self, request):
         if request.host != f"{HOST}:{self.port}" or "Origin" in request.headers:
             raise web.HTTPForbidden()
-        if not controllable(self.read()):
+        if not reachable(self.read()):
             raise web.HTTPServiceUnavailable()
 
     def device_info(self, row):
@@ -102,7 +115,7 @@ class ShellyEndpoint:
 
     @staticmethod
     def trv_status(row):
-        return {
+        status = {
             "id": TRV_ID,
             "pos": row["position"],
             "battery": row["battery"],
@@ -110,10 +123,21 @@ class ShellyEndpoint:
             "target_C": row["setpoint"],
         }
 
+        if row.get("maintenance"):
+            status["rssi"] = row.get("rssi")
+            mask = row.get("errors")
+            names = ("not_calibrated", "not_mounted", "battery_low", "ext_temp_missing")
+            status["errors"] = (
+                [name for bit, name in enumerate(names) if mask & (1 << bit)]
+                if mask is not None
+                else None
+            )
+        return status
+
     async def rpc(self, method, params):
         row = self.read()
-        if not controllable(row):
-            raise ValueError("Enrolled valve-only TRV is unavailable.")
+        if not reachable(row):
+            raise ValueError("Enrolled TRV is unavailable.")
         method = method.lower()
         info = self.device_info(row)
         if method == "shelly.getdeviceinfo":
@@ -159,18 +183,47 @@ class ShellyEndpoint:
                 "total": 1,
                 "cfg_rev": 1,
             }
-        if method == "blutrv.getremoteconfig" and params.get("id") == TRV_ID:
-            return {"config": {"trv:0": {"id": 0, "enable": False}}}
-        if method == "blutrv.call" and params.get("id") == TRV_ID:
-            args = params.get("params")
-            if (
-                params.get("method", "").lower() == "trv.setposition"
-                and isinstance(args, dict)
-                and type(args.get("id")) is int
-                and args.get("id") == 0
-            ):
-                await self.write(position(args.get("pos")))
-                return {}
+        if type(params.get("id")) is int and params["id"] == TRV_ID:
+            if method == "blutrv.getstatus":
+                return self.trv_status(row)
+            if method == "blutrv.getremoteconfig":
+                return {"config": {"trv:0": {"id": 0, "enable": row["mode"] == 4}}}
+            if method == "blutrv.call":
+                args = params.get("params")
+                call = params.get("method", "").lower()
+                if (
+                    not isinstance(args, dict)
+                    or type(args.get("id")) is not int
+                    or args["id"] != 0
+                ):
+                    raise ValueError("Invalid TRV component.")
+                if call == "trv.setposition" and set(args) == {"id", "pos"}:
+                    if not controllable(row):
+                        raise ValueError("Direct opening requires valve-only mode.")
+                    await self.write(position(args["pos"]))
+                    return {}
+                if row.get("maintenance"):
+                    if call == "trv.calibrate" and set(args) == {"id"}:
+                        await self.maintenance("calibrate", {})
+                        return {}
+                    if call == "trv.setconfig":
+                        config = args.get("config")
+                        if (
+                            set(args) != {"id", "config"}
+                            or not isinstance(config, dict)
+                            or set(config) != {"enable"}
+                            or type(config["enable"]) is not bool
+                        ):
+                            raise ValueError(
+                                "Only a boolean regulator enable setting is supported."
+                            )
+                        await self.maintenance("regulator", config)
+                        return {}
+                    if call == "trv.settarget" and set(args) == {"id", "target_C"}:
+                        await self.maintenance(
+                            "regulated_target", {"value": args["target_C"]}
+                        )
+                        return {}
         raise NotImplementedError(
             "This compatibility gateway does not implement that method."
         )
@@ -222,12 +275,16 @@ class ShellyEndpoint:
         return ws
 
     async def notify(self, row):
-        if not controllable(row):
-            self.previous = None
+        if not reachable(row):
+            self.previous = self.previous_mode = None
             await self.close_clients()
             return
         status = self.trv_status(row)
-        if status == self.previous:
+        changed_mode = (
+            self.previous_mode is not None and row["mode"] != self.previous_mode
+        )
+        self.previous_mode = row["mode"]
+        if status == self.previous and not changed_mode:
             return
         self.previous = status
         for ws, dst in list(self.clients.items()):
@@ -241,5 +298,22 @@ class ShellyEndpoint:
                             "params": {"ts": time(), COMPONENT: status},
                         }
                     )
+                    if changed_mode:
+                        await ws.send_json(
+                            {
+                                "src": self.hostname,
+                                "dst": dst,
+                                "method": "NotifyEvent",
+                                "params": {
+                                    "ts": time(),
+                                    "events": [
+                                        {
+                                            "component": COMPONENT,
+                                            "event": "config_changed",
+                                        }
+                                    ],
+                                },
+                            }
+                        )
                 except ConnectionError:
                     await ws.close()

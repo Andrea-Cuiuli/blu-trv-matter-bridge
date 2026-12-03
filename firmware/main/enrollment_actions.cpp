@@ -2,6 +2,7 @@
 #include "enrollment_actions.h"
 #include "ble_diagnostics.h"
 #include "bridge/enrollment.hpp"
+#include "matter_trv_position.h"
 #include "trv_gatt_probe.h"
 #include <access/AccessControl.h>
 #include <app/AttributeValueEncoder.h>
@@ -41,6 +42,10 @@ bool request_window(bool mode) {
 class EnrollmentActions final : public DefaultServerCluster {
   public:
     EnrollmentActions() : DefaultServerCluster({aggregator_ep, Act::Id}) {}
+    void changed() {
+        NotifyAttributeChanged(Act::Attributes::ActionList::Id);
+        NotifyAttributeChanged(Act::Attributes::EndpointLists::Id);
+    }
     CHIP_ERROR Attributes(const ConcreteClusterPath &,
                           ReadOnlyBufferBuilder<DataModel::AttributeEntry> &out) override {
         static constexpr DataModel::AttributeEntry attrs[] = {Act::Attributes::ActionList::kMetadataEntry,
@@ -67,17 +72,31 @@ class EnrollmentActions final : public DefaultServerCluster {
                 list.name = CharSpan::fromCharString("TRV bridge");
                 list.type = Act::EndpointListTypeEnum::kOther;
                 list.endpoints = DataModel::List<const EndpointId>(&aggregator_ep, 1);
-                return encoder.Encode(list);
+                ReturnErrorOnFailure(encoder.Encode(list));
+                for (size_t slot = 0; slot < bridge::Enrollment::capacity; ++slot) {
+                    const auto ep = physical_endpoint(slot);
+                    if (ep == kInvalidEndpointId)
+                        continue;
+                    list.endpointListID = ep;
+                    list.name = CharSpan::fromCharString("Physical TRV");
+                    list.endpoints = DataModel::List<const EndpointId>(&ep, 1);
+                    ReturnErrorOnFailure(encoder.Encode(list));
+                }
+                return CHIP_NO_ERROR;
             });
         case Act::Attributes::ActionList::Id:
             return out.EncodeList([](const auto &encoder) {
-                for (auto id : {valve_only, regulated}) {
+                for (size_t n = 0; n < 2 + bridge::Enrollment::capacity; ++n) {
+                    const auto id = n < 2 ? uint16_t(n + 1) : physical_endpoint(n - 2);
+                    if (id == kInvalidEndpointId)
+                        continue;
                     Act::Structs::ActionStruct::Type action;
                     action.actionID = id;
-                    action.name = CharSpan::fromCharString(id == valve_only ? "Pair TRV (valve only)"
-                                                                            : "Pair TRV (regulated)");
+                    action.name = CharSpan::fromCharString(n >= 2             ? "Calibrate TRV"
+                                                           : id == valve_only ? "Pair TRV (valve only)"
+                                                                              : "Pair TRV (regulated)");
                     action.type = Act::ActionTypeEnum::kOther;
-                    action.endpointListID = enrollment_list;
+                    action.endpointListID = n < 2 ? enrollment_list : id;
                     action.supportedCommands.Set(Act::CommandBits::kInstantAction);
                     action.state = Act::ActionStateEnum::kInactive;
                     ReturnErrorOnFailure(encoder.Encode(action));
@@ -104,8 +123,12 @@ class EnrollmentActions final : public DefaultServerCluster {
             return Status::UnsupportedAccess;
         Command args;
         ReturnErrorOnFailure(args.Decode(input));
-        if (args.actionID != valve_only && args.actionID != regulated)
+        if (args.actionID != valve_only && args.actionID != regulated) {
+            for (size_t slot = 0; slot < bridge::Enrollment::capacity; ++slot)
+                if (args.actionID != kInvalidEndpointId && args.actionID == physical_endpoint(slot))
+                    return request_trv_calibration(args.actionID) ? Status::Success : Status::InvalidInState;
             return Status::NotFound;
+        }
         return request_window(args.actionID == regulated) ? Status::Success : Status::Busy;
     }
 };
@@ -183,4 +206,9 @@ void poll_trv_enrollment() {
             request_window(*mode);
         pressed = 0;
     }
+}
+
+void notify_trv_actions_changed() {
+    if (server.IsConstructed())
+        server.Cluster().changed();
 }

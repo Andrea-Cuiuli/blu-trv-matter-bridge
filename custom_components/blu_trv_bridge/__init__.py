@@ -28,6 +28,8 @@ ACTIONS = (
     "name",
     "position",
     "setpoint",
+    "calibrate",
+    "regulator",
     "source",
     "assign",
     "releases",

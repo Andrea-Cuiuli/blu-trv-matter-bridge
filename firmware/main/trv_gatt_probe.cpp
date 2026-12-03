@@ -53,14 +53,21 @@ enum class Operation {
     matter_setpoint,
     room,
     button_valve,
-    button_heat
+    button_heat,
+    calibrate,
+    mode_heat,
+    mode_valve
 };
-const char *operations[] = {"probe",           "enroll",   "reconnect",    "valve_only",
-                            "repair",          "position", "set_position", "matter_position",
-                            "matter_setpoint", "room",     "button_valve", "button_heat"};
+const char *operations[] = {"probe",           "enroll",    "reconnect",    "valve_only",
+                            "repair",          "position",  "set_position", "matter_position",
+                            "matter_setpoint", "room",      "button_valve", "button_heat",
+                            "calibrate",       "mode_heat", "mode_valve"};
 bool writes_position(Operation op) {
     return op == Operation::set_position || op == Operation::matter_position;
 }
+bool changes_mode(Operation op) { return op == Operation::mode_heat || op == Operation::mode_valve; }
+bool maintenance(Operation op) { return changes_mode(op) || op == Operation::calibrate; }
+uint64_t maintenance_deadline = 0;
 bool guided(Operation op) { return op == Operation::button_valve || op == Operation::button_heat; }
 bool pairs_peer(Operation op) { return guided(op) || op == Operation::enroll || op == Operation::repair; }
 struct Snapshot {
@@ -161,6 +168,9 @@ void phase(Phase value) {
     portEXIT_CRITICAL(&snapshot_lock);
 }
 void finish(int result) {
+    if (operation == Operation::calibrate)
+        finish_calibration_request(selected_slot, requested_identity, snapshot.submitted,
+                                   snapshot.acknowledged);
     if (operation == Operation::room) {
         cancel_room_rpc();
         ble_npl_callout_stop(&room_verify);
@@ -170,6 +180,8 @@ void finish(int result) {
     ble_npl_callout_stop(&position_followup);
     if (writes_position(operation) && snapshot.submitted && !snapshot.later_position)
         expire_trv_position_sample(selected_slot, bindings.slots[selected_slot].identity);
+    if (changes_mode(operation) && snapshot.submitted && result)
+        observe_trv_climate(selected_slot, requested_identity, std::nullopt);
     if (operation == Operation::matter_setpoint && snapshot.submitted && !setpoint_observed_after_write)
         observe_trv_climate(selected_slot, requested_identity, std::nullopt);
     if (bonding_overridden) {
@@ -215,7 +227,10 @@ void disconnect(int result) {
     }
 }
 void next_read();
+std::optional<bridge::TrvClimate> climate_readback();
 void complete_mode(int status) {
+    if (!status && changes_mode(operation))
+        observe_trv_climate(selected_slot, requested_identity, climate_readback());
     if (!status && guided(operation)) {
         bindings.slots[selected_slot].state = bridge::EnrollmentState::verified;
         if (save_trv_bindings(bindings) != ESP_OK)
@@ -531,6 +546,15 @@ void room_sample_again(ble_npl_event *) {
     if (rc)
         disconnect(rc);
 }
+int calibration_written(uint16_t conn, const ble_gatt_error *error, ble_gatt_attr *, void *) {
+    if (active.load() && !stopping && conn == connection && operation == Operation::calibrate) {
+        portENTER_CRITICAL(&snapshot_lock);
+        snapshot.acknowledged = !error->status;
+        portEXIT_CRITICAL(&snapshot_lock);
+        disconnect(error->status);
+    }
+    return 0;
+}
 void reads_complete() {
     if (operation == Operation::probe) {
         disconnect(successes ? 0 : BLE_HS_ENOENT);
@@ -539,7 +563,7 @@ void reads_complete() {
     const bool poll = operation == Operation::position;
     if (!snapshot.values[position_field] || (!poll && successes < first_limit) || !secure_peer() ||
         ((poll || writes_position(operation) || operation == Operation::matter_setpoint ||
-          operation == Operation::room) &&
+          (operation == Operation::room || maintenance(operation))) &&
          bindings.slots[selected_slot].state != bridge::EnrollmentState::verified)) {
         disconnect(BLE_HS_EAUTHEN);
         return;
@@ -560,6 +584,38 @@ void reads_complete() {
                            {uint64_t(esp_timer_get_time() / 1000),
                             snapshot.values[size_t(bridge::TrvReadField::calibration)],
                             snapshot.values[size_t(bridge::TrvReadField::errors)]});
+    }
+    if (maintenance(operation)) {
+        const auto now = uint64_t(esp_timer_get_time() / 1000);
+        if (now >= maintenance_deadline) {
+            disconnect(BLE_HS_ETIMEOUT);
+            return;
+        }
+        if (operation == Operation::calibrate) {
+            // Calibration is needed when bit 0 is set. Other faults require attention first.
+            if (!snapshot.values[4] || (*snapshot.values[4] & ~1)) {
+                disconnect(BLE_HS_EINVAL);
+                return;
+            }
+            const uint8_t trigger = 1;
+            phase(Phase::configuring);
+            const int rc =
+                ble_gattc_write_flat(connection, handles[2], &trigger, 1, calibration_written, nullptr);
+            if (rc)
+                disconnect(rc);
+            else {
+                portENTER_CRITICAL(&snapshot_lock);
+                snapshot.submitted = true;
+                portEXIT_CRITICAL(&snapshot_lock);
+                begin_calibration_observation(selected_slot, requested_identity, now);
+            }
+            return;
+        }
+        if (!climate_readback() ||
+            (operation == Operation::mode_heat && (snapshot.values[2] != 1 || snapshot.values[4] != 0))) {
+            disconnect(BLE_HS_EINVAL);
+            return;
+        }
     }
     if (operation == Operation::room) {
         if (!may_send_room_rpc() || (room_request.valve_only_trial && (snapshot.values[3].value_or(1) & 1))) {
@@ -593,7 +649,7 @@ void reads_complete() {
             finish_sensor_read(err);
         return;
     }
-    if (operation != Operation::valve_only && !guided(operation)) {
+    if (operation != Operation::valve_only && !guided(operation) && !changes_mode(operation)) {
         disconnect(0);
         return;
     }
@@ -601,7 +657,7 @@ void reads_complete() {
     portENTER_CRITICAL(&snapshot_lock);
     functions = *snapshot.values[3];
     portEXIT_CRITICAL(&snapshot_lock);
-    expected_functions = operation == Operation::button_heat
+    expected_functions = (operation == Operation::button_heat || operation == Operation::mode_heat)
                              ? uint16_t(functions | 1)
                              : bridge::valve_only_functions(uint16_t(functions));
     if (expected_functions == functions) {
@@ -612,6 +668,11 @@ void reads_complete() {
     const uint8_t bytes[] = {uint8_t(expected_functions), uint8_t(expected_functions >> 8)};
     // This operation changes only the explicitly requested regulator bit.
     int err = ble_gattc_write_flat(connection, handles[3], bytes, sizeof(bytes), functions_written, nullptr);
+    if (!err && changes_mode(operation)) {
+        portENTER_CRITICAL(&snapshot_lock);
+        snapshot.submitted = true;
+        portEXIT_CRITICAL(&snapshot_lock);
+    }
     if (err)
         disconnect(err);
 }
@@ -656,7 +717,7 @@ void next_read() {
                 ? (operation == Operation::reconnect &&
                    bindings.slots[selected_slot].state == bridge::EnrollmentState::verified && secure_peer())
                 : (reading < first_limit || operation == Operation::position ||
-                   operation == Operation::matter_setpoint);
+                   operation == Operation::matter_setpoint || changes_mode(operation));
         if (!wanted) {
             ++reading;
             continue;
@@ -817,7 +878,7 @@ void start_probe(ble_npl_event *) {
             return;
         }
         if ((operation == Operation::matter_position || operation == Operation::matter_setpoint ||
-             operation == Operation::room) &&
+             (operation == Operation::room || maintenance(operation))) &&
             binding.identity != requested_identity) {
             finish(BLE_HS_ENOENT);
             return;
@@ -873,7 +934,7 @@ void start_probe(ble_npl_event *) {
             if (binding.state == bridge::EnrollmentState::empty ||
                 ((operation == Operation::valve_only || operation == Operation::position ||
                   writes_position(operation) || operation == Operation::matter_setpoint ||
-                  operation == Operation::room) &&
+                  (operation == Operation::room || maintenance(operation))) &&
                  binding.state != bridge::EnrollmentState::verified)) {
                 finish(BLE_HS_ENOENT);
                 return;
@@ -1029,6 +1090,8 @@ CommandAdmission queue_operation(Operation selected_operation, size_t slot, cons
                                  bridge::TrvPositionWrite request = {},
                                  const bridge::EnrollmentId &identity = {},
                                  bridge::TrvSetpointWrite setpoint = {}, RoomRequest room = {}) {
+    if (waiting_for_calibration(slot) && selected_operation != Operation::probe)
+        return CommandAdmission::ble_busy;
     if (ble_diagnostic_scan_active())
         return CommandAdmission::ble_scan;
     if (!ble_hs_synced())
@@ -1036,6 +1099,7 @@ CommandAdmission queue_operation(Operation selected_operation, size_t slot, cons
     bool expected = false;
     if (!active.compare_exchange_strong(expected, true))
         return CommandAdmission::ble_busy;
+    maintenance_deadline = uint64_t(esp_timer_get_time() / 1000) + 15000;
     peer = target;
     operation = selected_operation;
     selected_slot = slot;
@@ -1053,6 +1117,8 @@ CommandAdmission queue_operation(Operation selected_operation, size_t slot, cons
     snapshot.target = selected_operation == Operation::matter_setpoint ? setpoint.target : request.target;
     snapshot.slot = selected_operation == Operation::probe ? -1 : int(slot);
     portEXIT_CRITICAL(&snapshot_lock);
+    if (selected_operation == Operation::calibrate)
+        calibration_queued(slot, identity);
     ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &start_event);
     if (selected_operation != Operation::position)
         std::printf("TRV operation=%s queued\n", operations[size_t(selected_operation)]);
@@ -1203,6 +1269,13 @@ bool enroll_pairing_peer(const ble_addr_t &target, bool regulated) {
     auto slot = table.pairing_slot(target.type, address);
     return slot && queue_operation(regulated ? Operation::button_heat : Operation::button_valve, *slot,
                                    target) == CommandAdmission::accepted;
+}
+bool queue_trv_maintenance(size_t slot, const bridge::EnrollmentId &id, TrvMaintenance command) {
+    auto op = command == TrvMaintenance::calibrate   ? Operation::calibrate
+              : command == TrvMaintenance::regulated ? Operation::mode_heat
+                                                     : Operation::mode_valve;
+    return slot < bridge::Enrollment::capacity &&
+           queue_operation(op, slot, {}, {}, id) == CommandAdmission::accepted;
 }
 bool queue_position_read(size_t slot) {
     return slot < bridge::Enrollment::capacity &&

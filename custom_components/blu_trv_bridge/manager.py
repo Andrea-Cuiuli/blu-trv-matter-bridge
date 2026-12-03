@@ -6,7 +6,7 @@ from contextlib import suppress
 from time import monotonic
 
 from aiohttp import ClientError
-from chip.clusters.Objects import Actions
+from chip.clusters.Objects import Actions, DiagnosticLogs
 from chip.clusters.Types import NullValue
 from homeassistant.components.matter.helpers import get_device_id, get_matter
 from homeassistant.helpers import area_registry as ar
@@ -27,6 +27,7 @@ from .discovery import (
     physical,
     read_inventory,
 )
+from .maintenance import has_calibration, parse_log
 from .releases import CHANGELOG, published_release
 
 DOMAIN = "blu_trv_bridge"
@@ -53,6 +54,7 @@ class Manager:
         self.interviewed = {}
         self.inventories = {}
         self.discovery_attempted = {}
+        self.diagnostics = {}
         self.compatibility = None
 
     async def load(self):
@@ -183,9 +185,55 @@ class Manager:
         data = await read_inventory(self.client, node)
         self.inventories[node.node_id] = (node.node_data, data, set(node.endpoints))
 
+    def diagnostic_key(self, node):
+        return (self.client.server_info.compressed_fabric_id, node.node_id)
+
+    async def refresh_diagnostics(self, node):
+        key = self.diagnostic_key(node)
+        now = monotonic()
+        if not (
+            node.available
+            and self.client.connection.connected
+            and self.supports_maintenance(node)
+        ):
+            self.diagnostics.pop(key, None)
+            return
+        previous = self.diagnostics.get(key)
+        if previous and previous[0] is node.node_data and now < previous[1]:
+            return
+        pending = (
+            node.node_data,
+            now + 20,
+            previous[2] if previous and previous[0] is node.node_data else {},
+        )
+        self.diagnostics[key] = pending
+        try:
+            async with asyncio.timeout(6):
+                result = await self.client.send_device_command(
+                    node.node_id,
+                    0,
+                    DiagnosticLogs.Commands.RetrieveLogsRequest(
+                        intent=DiagnosticLogs.Enums.IntentEnum.kEndUserSupport,
+                        requestedProtocol=DiagnosticLogs.Enums.TransferProtocolEnum.kResponsePayload,
+                    ),
+                )
+            rows = parse_log(result, now)
+        except (TypeError, *DEVICE_ERRORS):
+            rows = {}
+        if self.diagnostics.get(key) is pending:
+            self.diagnostics[key] = (node.node_data, now + 20, rows)
+
+    @staticmethod
+    def supports_maintenance(node):
+        version = node.node_data.attributes.get("0/40/9")
+        return type(version) is int and version >= 9
+
     async def discover_existing(self):
         for node in self.client.get_nodes():
-            if not node.available or node.node_data.attributes.get("0/40/3") != PRODUCT:
+            if node.node_data.attributes.get("0/40/3") != PRODUCT:
+                continue
+            await self.refresh_diagnostics(node)
+            if not node.available:
                 continue
             if self.discovery_attempted.get(node.node_id) is node.node_data:
                 continue
@@ -226,6 +274,16 @@ class Manager:
 
                 info = self.metadata(n, ep, val(57, 5) or "Shelly BLU TRV")
                 state = n.available and val(57, 17) is True
+                cached = self.diagnostics.get(self.diagnostic_key(n))
+                diag = (
+                    cached[2].get((ep, endpoint_uid(a, ep)))
+                    if cached
+                    and cached[0] is n.node_data
+                    and state
+                    and self.client.connection.connected
+                    and monotonic() < cached[1] + 5
+                    else None
+                )
                 updates = []
                 if info["device"]:
                     for entry in er.async_entries_for_device(
@@ -243,7 +301,18 @@ class Manager:
                         info,
                         key=f"{n.node_id}/{ep}/{endpoint_uid(a, ep) or ''}",
                         identified=bool(endpoint_uid(a, ep)) and ep in n.endpoints,
-                        available=state,
+                        available=state and self.client.connection.connected,
+                        maintenance=self.supports_maintenance(n),
+                        **(
+                            diag.readings(monotonic())
+                            if diag
+                            else {
+                                "calibrated": None,
+                                "errors": None,
+                                "rssi": None,
+                                "calibration_request": None,
+                            }
+                        ),
                         valve_only_ready=self.valve_only_ready(
                             n, ep, endpoint_uid(a, ep)
                         ),
@@ -303,7 +372,9 @@ class Manager:
             raise ValueError("TRV enrollment changed. Refresh the panel.")
         return n, ep
 
-    async def command(self, action, key, data, *, valve_only_fabric=None):
+    async def command(
+        self, action, key, data, *, valve_only_fabric=None, maintenance_fabric=None
+    ):
         if action == "snapshot":
             await self.discover_existing()
             snapshot = self.snapshot()
@@ -401,15 +472,74 @@ class Manager:
                     "name": update.software_version_string,
                 }
             node, ep = self.trv(key)
-            if valve_only_fabric is not None:
-                if str(
-                    self.client.server_info.compressed_fabric_id
-                ) != valve_only_fabric or not self.valve_only_ready(
-                    node, ep, key.split("/", 2)[2]
+            if valve_only_fabric is not None and (
+                str(self.client.server_info.compressed_fabric_id) != valve_only_fabric
+                or not self.valve_only_ready(node, ep, key.split("/", 2)[2])
+            ):
+                raise ValueError(
+                    "Valve-only mode and confirmed opening required on the original fabric."
+                )
+            if action in {"calibrate", "regulator", "regulated_target"}:
+                if not (
+                    self.supports_maintenance(node)
+                    and self.client.connection.connected
+                    and node.available
                 ):
                     raise ValueError(
-                        "Valve-only mode and confirmed opening required on the original fabric."
+                        "Maintenance requires an online bridge running S3 0.5.0 or later."
                     )
+                if (
+                    maintenance_fabric is not None
+                    and str(self.client.server_info.compressed_fabric_id)
+                    != maintenance_fabric
+                ):
+                    raise ValueError("The TRV has moved to another fabric.")
+                uid_path, reachable, mode = (
+                    f"{ep}/{suffix}" for suffix in ("57/18", "57/17", "513/28")
+                )
+                paths = [uid_path, reachable, mode]
+                if action == "calibrate":
+                    paths += ["1/37/0", "1/37/1"]
+                live = await self.client.read_attribute(node.node_id, paths)
+                if (
+                    live.get(uid_path) != key.split("/", 2)[2]
+                    or live.get(reachable) is not True
+                ):
+                    raise ValueError("Could not confirm the current TRV enrollment.")
+                if action == "calibrate":
+                    if not has_calibration(live.get("1/37/0"), live.get("1/37/1"), ep):
+                        raise ValueError(
+                            "The bridge has no calibration action for this TRV."
+                        )
+                    await self.client.send_device_command(
+                        node.node_id, 1, Actions.Commands.InstantAction(actionID=ep)
+                    )
+                    self.diagnostics.pop(self.diagnostic_key(node), None)
+                    return
+                if action == "regulator":
+                    enable = data.get("enable")
+                    if type(enable) is not bool:
+                        raise ValueError("Choose valve only or TRV regulation.")
+                    result = await self.client.write_attribute(
+                        node.node_id, mode, 4 if enable else 0
+                    )
+                    path = {"EndpointId": ep, "ClusterId": 513, "AttributeId": 28}
+                    if not (
+                        isinstance(result, list)
+                        and len(result) == 1
+                        and isinstance(result[0], dict)
+                        and result[0].get("Status") == 0
+                        and result[0].get("Path") == path
+                    ):
+                        raise ValueError(
+                            "The bridge did not accept the regulator change."
+                        )
+                    return
+                if live.get(mode) != 4:
+                    raise ValueError(
+                        "TRV regulation is required for a Shelly climate target."
+                    )
+                action = "setpoint"
             if action in {"source", "assign"}:
                 if action == "assign":
                     sensor = data["sensor"]

@@ -12,7 +12,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from homeassistant.helpers.storage import Store
 
-from .shelly_rpc import HOST, ShellyEndpoint, controllable
+from .shelly_rpc import HOST, ShellyEndpoint, reachable
 
 UPDATED = "blu_trv_bridge_compatibility_updated"
 
@@ -94,11 +94,16 @@ class Compatibility:
             "position", key, {"value": percent}, valve_only_fabric=fabric
         )
 
+    async def maintenance(self, identity, action, data):
+        fabric, key = identity.split("/", 1)
+        await self.manager.command(action, key, data, maintenance_fabric=fabric)
+
     async def listen(self, identity, port):
         endpoint = ShellyEndpoint(
             identity,
             lambda: self.rows.get(identity),
             lambda value: self.write(identity, value),
+            lambda action, data: self.maintenance(identity, action, data),
         )
         if not port:
             # An HA Shelly config entry can outlive stopping this listener.
@@ -116,9 +121,9 @@ class Compatibility:
         await self.refresh()
         identity = self.identity(key)
         async with self.lock:
-            if self.closed or not controllable(self.rows.get(identity)):
+            if self.closed or not reachable(self.rows.get(identity)):
                 raise ValueError(
-                    "Choose an identified, reachable TRV in valve-only mode."
+                    "Choose an identified, reachable TRV with a confirmed regulator mode."
                 )
             endpoint = self.endpoints.get(identity)
             if endpoint is None:

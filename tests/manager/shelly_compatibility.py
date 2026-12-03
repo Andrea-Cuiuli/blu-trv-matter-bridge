@@ -74,23 +74,25 @@ async def test():
         assert manager_entry.state == ConfigEntryState.LOADED, manager_entry.state
         manager = hass.data[DOMAIN]
         compatibility = manager.compatibility
-        trv_key = "29/11/test-enrollment"
+        uid = "ab" * 16
+        trv_key = "29/11/" + uid
         identity = "123/" + trv_key
         attrs = {
             "0/40/3": PRODUCT,
+            "0/40/9": 9,
             "0/29/3": [1, 11, 12],
             "1/29/0": [{"0": 14, "1": 1}],
             "1/29/3": [11, 12],
         }
-        for ep, uid, opening in (
-            (11, "test-enrollment", 19),
+        for ep, enrollment, opening in (
+            (11, uid, 19),
             (12, "second-enrollment", 31),
         ):
             attrs.update(
                 {
                     f"{ep}/29/0": [{"0": 19, "1": 1}, {"0": 769, "1": 1}],
                     f"{ep}/29/1": [29, 57, 129, 513],
-                    f"{ep}/57/18": uid,
+                    f"{ep}/57/18": enrollment,
                     f"{ep}/57/17": True,
                     f"{ep}/129/6": opening,
                     f"{ep}/513/28": 0,
@@ -101,7 +103,35 @@ async def test():
             )
         now = datetime.now(UTC)
         node = MatterNode(MatterNodeData(29, now, now, 1, True, True, attrs))
+        maintenance = []
+        diagnostic_errors = 0
+        calibration = [{"0": 11, "1": "Calibrate TRV", "3": 11, "4": 1}]
+
+        async def read(_node_id, paths):
+            values = {**attrs, "1/37/0": calibration, "1/37/1": [{"0": 11, "3": [11]}]}
+            return {p: values[p] for p in paths if p in values}
+
+        async def command(_node_id, ep, request):
+            if ep == 0:
+                return {
+                    "status": 0,
+                    "logContent": f"BLU TRV diagnostics v1\n11 {uid} {int(not diagnostic_errors)} {diagnostic_errors} -64 60000 60000 0\n".encode(),
+                }
+            maintenance.append(("calibrate", ep, request.actionID))
+
+        async def write_mode(_node_id, path, value):
+            maintenance.append(("mode", path, value))
+            return [
+                {
+                    "Path": {"EndpointId": 11, "ClusterId": 513, "AttributeId": 28},
+                    "Status": 0,
+                }
+            ]
+
         client = NS(
+            read_attribute=read,
+            send_device_command=command,
+            write_attribute=write_mode,
             get_nodes=lambda: [node],
             server_info=NS(compressed_fabric_id=123),
             connection=NS(connected=True),
@@ -187,6 +217,28 @@ async def test():
                 row = {"key": trv_key}
                 compatibility.describe(row)
                 assert row["shelly_device"] == climate.device_id
+                signal = next(
+                    e for e in children if e.entity_id.endswith("_signal_strength")
+                )
+                problem = next(
+                    e for e in children if e.entity_id.endswith("_calibration")
+                )
+                calibrate = next(
+                    e for e in children if e.entity_id.endswith("_calibrate")
+                )
+                assert float(hass.states.get(signal.entity_id).state) == -64
+                await hass.services.async_call(
+                    "button", "press", {"entity_id": calibrate.entity_id}, blocking=True
+                )
+                assert maintenance.pop() == ("calibrate", 1, 11)
+                for diagnostic_errors, state in ((1, "on"), (0, "off")):
+                    manager.diagnostics.clear()
+                    await compatibility.refresh()
+                    await until(
+                        lambda desired=state: (
+                            hass.states.get(problem.entity_id).state == desired
+                        )
+                    )
                 prefix = f"http://127.0.0.1:{row['shelly_port']}"
                 async with ClientSession() as session:
                     for headers in (
@@ -198,6 +250,66 @@ async def test():
                         ) as response:
                             assert response.status == 403
                     async with session.ws_connect(prefix + "/rpc") as ws:
+
+                        async def remote(method, args):
+                            await ws.send_json(
+                                {
+                                    "id": 8,
+                                    "method": "BluTrv.Call",
+                                    "params": {
+                                        "id": 200,
+                                        "method": method,
+                                        "params": args,
+                                    },
+                                }
+                            )
+                            return await ws.receive_json()
+
+                        stats = await compatibility.endpoints[identity].rpc(
+                            "BluTrv.GetStatus", {"id": 200}
+                        )
+                        assert stats["rssi"] == -64 and stats["errors"] == []
+                        assert "result" in await remote("Trv.Calibrate", {"id": 0})
+                        assert "result" in await remote(
+                            "Trv.SetConfig", {"id": 0, "config": {"enable": True}}
+                        )
+                        assert maintenance == [
+                            ("calibrate", 1, 11),
+                            ("mode", "11/513/28", 4),
+                        ]
+                        for config in (
+                            {"enable": 1},
+                            {"enable": False, "flags": {}},
+                            {},
+                        ):
+                            assert "error" in await remote(
+                                "Trv.SetConfig", {"id": 0, "config": config}
+                            )
+                        assert "error" in await remote("Trv.Calibrate", {"id": 1})
+                        assert "error" in await remote(
+                            "Trv.Calibrate", {"id": 0, "other": 1}
+                        )
+                        assert len(maintenance) == 2
+                        assert (
+                            compatibility.rows[identity]["mode"] == 0
+                        )  # no optimistic change
+                        attrs["11/513/28"] = 4
+                        node.update_attribute("11/513/28", 4)
+                        await compatibility.refresh()
+                        api = compatibility.endpoints[identity]
+                        assert (await api.rpc("BluTrv.GetRemoteConfig", {"id": 200}))[
+                            "config"
+                        ]["trv:0"]["enable"] is True
+                        assert "error" in await remote(
+                            "Trv.SetPosition", {"id": 0, "pos": 20}
+                        )
+                        assert "result" in await remote(
+                            "Trv.SetConfig", {"id": 0, "config": {"enable": False}}
+                        )
+                        assert maintenance[-1] == ("mode", "11/513/28", 0)
+                        attrs["11/513/28"] = 0
+                        node.update_attribute("11/513/28", 0)
+                        await compatibility.refresh()
                         for invalid in (-1, 101, 20.5, True, "20"):
                             await ws.send_json(
                                 {

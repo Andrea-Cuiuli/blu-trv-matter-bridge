@@ -4,6 +4,8 @@
 #include "bridge/trv_setpoint.hpp"
 #include "position_rejections.h"
 #include <cstddef>
+enum class TrvMaintenance { calibrate, regulated, valve_only };
+bool queue_trv_maintenance(size_t slot, const bridge::EnrollmentId &id, TrvMaintenance command);
 bool queue_position_read(size_t slot);
 CommandAdmission queue_matter_position(size_t slot, const bridge::EnrollmentId &id, uint8_t expected,
                                        uint8_t target);

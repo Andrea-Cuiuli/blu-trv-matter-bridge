@@ -24,3 +24,12 @@ void observe_trv_climate(size_t slot, const bridge::EnrollmentId &id,
                          std::optional<bridge::TrvClimate> state);
 
 void enroll_trv_position(size_t slot, const bridge::EnrollmentId &id);
+
+uint16_t physical_endpoint(size_t slot);
+bool request_trv_calibration(uint16_t ep);
+void begin_calibration_observation(size_t slot, const bridge::EnrollmentId &id, uint64_t now);
+size_t format_trv_diagnostics(char *buffer, size_t size);
+void finish_calibration_request(size_t slot, const bridge::EnrollmentId &id, bool submitted,
+                                bool acknowledged);
+bool waiting_for_calibration(size_t slot);
+void calibration_queued(size_t slot, const bridge::EnrollmentId &id);

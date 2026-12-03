@@ -79,19 +79,4 @@ endpoint. Home Assistant uses this attribute for the child device's firmware fie
 The parent device's firmware field identifies the S3 application.
 [Hardware validation](validation/2026-11-28-installed-firmware.md) · [Home Assistant Matter adapter](https://github.com/home-assistant/core/blob/dev/homeassistant/components/matter/adapter.py)
 
-Gateway OTA success says nothing about TRV updates. Retain the TRV vendor firmware.
-Investigate each item independently and record evidence in the capability matrix:
-
-1. Obtain the correct vendor image and metadata through an authorized acquisition
-   path, including model/version compatibility, integrity and authenticity checks.
-2. Establish redistribution terms. Do not mirror vendor images or include them in
-   releases without permission; user-supplied acquisition may be necessary.
-3. Document BLE transfer, authentication, chunking, progress, battery constraints,
-   version confirmation and reconnect behavior on the actual installed TRV firmware.
-4. Test interrupted transfer, lost power, wrong model and recovery with a spare TRV;
-   preserve a vendor-supported recovery path.
-5. Find legitimate standard Matter exposure for bridged update availability, initiation
-   and progress. No vendor cluster, overloaded attribute or fake root OTA target.
-
-No image acquisition/redistribution permission, BLE transfer implementation or standard
-bridged update mapping has been established. These remain full-parity release blockers.
+Shelly BLE Debug provides a phone-based update and recovery path near the TRV. The manager can compare the installed build to Shelly's technical changelog. Shelly's separate 1.5.1 announcement illustrates why a changelog comparison cannot establish eligibility. The Gen3 gateway documents an update command, but the corresponding image acquisition terms, third-party BLE transfer contract and standard Matter exposure on a bridged child remain open. [Downstream firmware investigation and acceptance tests](validation/2026-12-03-trv-firmware-update.md)

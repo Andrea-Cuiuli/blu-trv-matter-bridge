@@ -165,6 +165,12 @@ class BridgePanel extends HTMLElement {
           ["Regulator sensor",r.remote == null ? "Unknown" : (r.remote & 1 ? "External" : "Internal")],
           ["Regulator reading",pretty(r.regulator," °C")],["Valve fault",r.fault == null ? "Unknown" : r.fault ? "Problem" : "Clear"],
           ["TRV firmware",pretty(r.firmware)],["Last HA report",r.last_report ? new Date(r.last_report).toLocaleTimeString() : "Unknown"]];
+        if (r.maintenance) {
+          readings.push(["Calibration",r.calibrated == null ? "Unknown" : r.calibrated ? "Calibrated" : "Uncalibrated"],
+            ["TRV Bluetooth signal",pretty(r.rssi," dBm")]);
+          if (r.calibration_request) readings.push(["Last calibration request",
+            ["","Waiting for TRV readback","TRV confirmed calibrated","Failed","Unconfirmed","Queued"][r.calibration_request]]);
+        }
         for (const [name,value] of readings) {
           const item = element("div");
           item.append(element("dt",name), element("dd",value)); dl.append(item);
@@ -238,6 +244,23 @@ class BridgePanel extends HTMLElement {
       }));
     }
     heating.append(button("Close valve", () => this.run(() => this.call("position",r.key,{value:0}),"Close sent. Waiting for TRV readback.")));
+    if (r.maintenance) {
+      const maintenance = this.details(panel,"TRV maintenance",r.key+"/maintenance");
+      const mode = field(maintenance,"Automatic temperature control",select(
+        [["","Choose mode"],["0","Valve only"],["4","TRV regulation"]],r.mode == null ? "" : String(r.mode)));
+      const change = button("Apply control mode", () => {
+        if (!mode.value || !confirm(mode.value === "4" ?
+          "Let the TRV regulate its opening using its current temperature target?" :
+          "Switch to valve-only control? The current opening can persist until the next position command.")) return;
+        this.run(() => this.call("regulator",r.key,{enable:mode.value === "4"}),"Mode requested. Check Regulation for the TRV readback.");
+      });
+      const calibrate = button("Calibrate TRV", () => {
+        if (confirm("Start mechanical calibration on "+r.name+"? Keep the TRV mounted. Its valve moves and heating control pauses briefly."))
+          this.run(() => this.call("calibrate",r.key),"Calibration requested. Check Last calibration request for the result.");
+      });
+      calibrate.disabled = change.disabled = !r.available;
+      maintenance.append(change,calibrate);
+    }
     const naming = this.details(panel,"Name and room",r.key+"/name");
     const name = field(naming,"Name",element("input")); name.value = r.name; name.maxLength=80;
     const room = field(naming,"Room",select([["","No room"],...Object.entries(this.data.areas)], r.area || ""));
@@ -249,8 +272,8 @@ class BridgePanel extends HTMLElement {
       this.releases.set(r.key,await this.call("releases",r.key));
     },"Shelly release notes checked.")));
     const release = this.releases.get(r.key);
-    if (release) update.append(element("p","Latest documented TRV release: "+release.published+
-      (release.newer === true ? " · Newer than installed" : release.newer === false ? " · Installed release is current or newer" : " · Installed version unknown")));
+    if (release) update.append(element("p","Latest TRV entry in the technical changelog: "+release.published+
+      (release.newer === true ? " · Newer than installed" : release.newer === false ? " · No newer TRV entry in this changelog" : " · Installed version unknown")));
     update.append(element("p","Check available versions and install from a phone within Bluetooth range using Shelly BLE Debug. The app shows transfer progress. The bridge reads the running build again on its hourly firmware check."),
       link("Open Shelly’s update guide and app downloads",vendorUpdate));
   }
@@ -269,8 +292,8 @@ class BridgePanel extends HTMLElement {
     if (!r.shelly_device) {
       const enable = button("Connect to Shelly integration",()=>this.run(()=>this.call("shelly_connect",r.key),
         "Shelly setup completed. Select its climate entity in Better Thermostat."));
-      enable.disabled = !r.valve_only_ready;
-      compatibility.append(element("p","Create a valve-only climate and opening number for stock Better Thermostat. The TRV must be reachable in valve-only mode."),enable);
+      enable.disabled = !(r.valve_only_ready || (r.maintenance && r.available && [0,4].includes(r.mode)));
+      compatibility.append(element("p","Create the Shelly climate device and valve-position number. Choose Valve only when Better Thermostat controls the opening."),enable);
     }
   }
   sensor(panel,r) {

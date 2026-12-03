@@ -3,6 +3,7 @@
 #include "bridge/bridge.hpp"
 #include "enrollment_actions.h"
 #include "matter_trv_position.h"
+#include "trv_diagnostic_logs.h"
 #include "trv_gatt_probe.h"
 #include "trv_valve_cluster.h"
 #include <app/clusters/ota-requestor/OTARequestorInterface.h>
@@ -492,8 +493,13 @@ extern "C" void app_main() {
     node::config_t config;
     auto *node = node::create(&config, changed, identify_cb);
     ESP_ERROR_CHECK(node ? ESP_OK : ESP_FAIL);
+    add_trv_diagnostic_logs(endpoint::get(0));
     create_devices(node);
     ESP_ERROR_CHECK(esp_matter::start(nullptr));
+    ESP_ERROR_CHECK(chip::DeviceLayer::PlatformMgr().ScheduleWork(activate_trv_diagnostic_logs, 0) ==
+                            CHIP_NO_ERROR
+                        ? ESP_OK
+                        : ESP_FAIL);
     ESP_ERROR_CHECK(esp_openthread_get_instance() ? ESP_OK : ESP_FAIL);
     wifi_mode_t wifi_mode;
     ESP_ERROR_CHECK(esp_wifi_get_mode(&wifi_mode) == ESP_ERR_WIFI_NOT_INIT ? ESP_OK : ESP_FAIL);

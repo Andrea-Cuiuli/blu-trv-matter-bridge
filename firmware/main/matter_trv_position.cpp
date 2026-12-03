@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "matter_trv_position.h"
 #include "bridge/trv_readback.hpp"
+#include "enrollment_actions.h"
 #include "physical_battery.h"
 #include "physical_thermostat.h"
 #include "room_source.h"
@@ -29,7 +30,9 @@ using namespace chip::app::Clusters;
 constexpr size_t capacity = bridge::Enrollment::capacity;
 constexpr uint64_t poll_ms = 300000;
 constexpr uint64_t stale_ms = poll_ms * 2 + 30000;
+enum class CalibrationReceipt { none, awaiting_read, verified, failed, uncertain, queued };
 struct Feed {
+    CalibrationReceipt calibration_receipt = CalibrationReceipt::none;
     std::optional<bridge::EnrollmentId> binding;
     bridge::PositionObservation sample;
     bridge::TrvSensorObservation sensors;
@@ -37,6 +40,7 @@ struct Feed {
     bridge::TrvFirmware firmware{};
     std::optional<bridge::TrvClimate> climate;
     uint64_t climate_ms = 0;
+    uint64_t calibration_read_due = 0;
     uint64_t sensor_attempt_ms = 0;
     int8_t link_rssi = bridge::ble_rssi_unavailable;
     uint32_t completions = 0;
@@ -375,6 +379,7 @@ esp_err_t create_endpoint(size_t slot, const bridge::EnrollmentId &id) {
         devices[slot] = {};
         return ESP_FAIL;
     }
+    notify_trv_actions_changed();
     return ESP_OK;
 }
 Feed get_feed(size_t slot) {
@@ -426,8 +431,17 @@ void observe_trv_firmware(size_t slot, const bridge::EnrollmentId &id, const bri
 }
 void observe_trv_health(size_t slot, const bridge::EnrollmentId &id, const bridge::TrvHealth &health) {
     portENTER_CRITICAL(&feed_lock);
-    if (slot < capacity && feeds[slot].binding == id)
+    if (slot < capacity && feeds[slot].binding == id &&
+        health.observed_ms >= feeds[slot].calibration_read_due) {
         feeds[slot].health = health;
+        if (feeds[slot].calibration_read_due && health.calibration && health.errors) {
+            if (feeds[slot].calibration_receipt == CalibrationReceipt::awaiting_read)
+                feeds[slot].calibration_receipt = *health.calibration == 1 && (*health.errors & 1) == 0
+                                                      ? CalibrationReceipt::verified
+                                                      : CalibrationReceipt::failed;
+            feeds[slot].calibration_read_due = 0;
+        }
+    }
     portEXIT_CRITICAL(&feed_lock);
 }
 void record_trv_sensor_read(size_t slot, const bridge::EnrollmentId &id,
@@ -505,6 +519,7 @@ esp_err_t remove_trv_endpoint(size_t slot, const bridge::EnrollmentId &id) {
             return ESP_ERR_INVALID_STATE;
     }
     d = {};
+    notify_trv_actions_changed();
     if (!has_record)
         return ESP_OK; // pending enrollment, or cleanup resumed after record deletion
     err = nvs_erase_key(nvs, key);
@@ -606,9 +621,11 @@ void publish_trv_positions() {
                     ++d.reachability_losses;
             }
         }
-        if (bound && now >= d.next_poll &&
-            (!level || now - feed.sample.observed_ms >= poll_ms || !feed.sensor_attempt_ms ||
-             now - feed.sensor_attempt_ms >= poll_ms || now - feed.climate_ms >= poll_ms)) {
+        if (bound && feed.calibration_read_due && now >= feed.calibration_read_due && now >= d.next_poll) {
+            d.next_poll = now + (queue_position_read(i) ? 15000 : 2000);
+        } else if (bound && now >= d.next_poll &&
+                   (!level || now - feed.sample.observed_ms >= poll_ms || !feed.sensor_attempt_ms ||
+                    now - feed.sensor_attempt_ms >= poll_ms || now - feed.climate_ms >= poll_ms)) {
             d.next_poll = now + (queue_position_read(i) ? 60000 : 5000);
         }
     }
@@ -670,4 +687,88 @@ void show_trv_positions(uint64_t now) {
                         !fault ? "unknown" : (*fault ? "active" : "clear"));
         }
     }
+}
+
+uint16_t physical_endpoint(size_t slot) { return devices[slot].ep; }
+
+bool request_trv_calibration(uint16_t ep) {
+    const uint64_t now = esp_timer_get_time() / 1000;
+    for (size_t i = 0; i < capacity; ++i) {
+        auto &d = devices[i];
+        if (d.ep != ep || !d.reachable)
+            continue;
+        const auto f = get_feed(i);
+        if (f.binding != d.identity || f.calibration_read_due ||
+            !f.sample.current(d.identity, now, stale_ms) || !f.health.fresh(now, stale_ms) ||
+            !f.health.errors || (*f.health.errors & ~1))
+            return false;
+        if (!queue_trv_maintenance(i, d.identity, TrvMaintenance::calibrate))
+            return false;
+        d.next_poll = now + 12000;
+        return true;
+    }
+    return false;
+}
+
+void begin_calibration_observation(size_t slot, const bridge::EnrollmentId &id, uint64_t now) {
+    portENTER_CRITICAL(&feed_lock);
+    if (feeds[slot].binding == id) {
+        feeds[slot].calibration_receipt = CalibrationReceipt::uncertain;
+        feeds[slot].health = {};
+        feeds[slot].calibration_read_due = now + 12000;
+    }
+    portEXIT_CRITICAL(&feed_lock);
+}
+
+void calibration_queued(size_t slot, const bridge::EnrollmentId &id) {
+    portENTER_CRITICAL(&feed_lock);
+    if (feeds[slot].binding == id)
+        feeds[slot].calibration_receipt = CalibrationReceipt::queued;
+    portEXIT_CRITICAL(&feed_lock);
+}
+bool waiting_for_calibration(size_t slot) {
+    if (slot >= capacity)
+        return false;
+    const auto now = uint64_t(esp_timer_get_time() / 1000);
+    portENTER_CRITICAL(&feed_lock);
+    const bool waiting = now < feeds[slot].calibration_read_due;
+    portEXIT_CRITICAL(&feed_lock);
+    return waiting;
+}
+void finish_calibration_request(size_t slot, const bridge::EnrollmentId &id, bool submitted,
+                                bool acknowledged) {
+    portENTER_CRITICAL(&feed_lock);
+    if (feeds[slot].binding == id)
+        feeds[slot].calibration_receipt = acknowledged ? CalibrationReceipt::awaiting_read
+                                          : submitted  ? CalibrationReceipt::uncertain
+                                                       : CalibrationReceipt::failed;
+    portEXIT_CRITICAL(&feed_lock);
+}
+
+size_t format_trv_diagnostics(char *buffer, size_t size) {
+    const uint64_t now = esp_timer_get_time() / 1000;
+    size_t used = snprintf(buffer, size, "BLU TRV diagnostics v1\n");
+    if (used >= size)
+        return 0;
+    for (size_t i = 0; i < capacity; ++i) {
+        const auto &d = devices[i];
+        if (d.ep == chip::kInvalidEndpointId)
+            continue;
+        const auto f = get_feed(i);
+        const bool current =
+            d.reachable && f.binding == d.identity && f.sample.current(d.identity, now, stale_ms).has_value();
+        const bool health = current && f.health.fresh(now, stale_ms) && !f.calibration_read_due;
+        const auto rssi = current ? bridge::current_ble_rssi(f.link_rssi, f.sensor_attempt_ms, now, stale_ms)
+                                  : std::nullopt;
+        int n = snprintf(
+            buffer + used, size - used, "%u %s %d %d %d %u %u %u\n", unsigned(d.ep),
+            enrollment_uid(d.identity).data(), health ? f.health.calibration.value_or(-1) : -1,
+            health ? f.health.errors.value_or(-1) : -1, int(rssi.value_or(bridge::ble_rssi_unavailable)),
+            health ? unsigned(stale_ms - (now - f.health.observed_ms)) : 0,
+            rssi ? unsigned(stale_ms - (now - f.sensor_attempt_ms)) : 0, unsigned(f.calibration_receipt));
+        if (n < 0 || size_t(n) >= size - used)
+            return 0;
+        used += size_t(n);
+    }
+    return used;
 }

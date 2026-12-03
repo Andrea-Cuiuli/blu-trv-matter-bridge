@@ -38,7 +38,7 @@ with sync_playwright() as playwright:
     page.evaluate(
         """(panelName) => {
       const s = {key:'27/1', name:'Room sensor', ep:1, temperature:19.2, available:true};
-      const r = {key:'29/11/one',device:'trv-id',name:'TRV',mode:0,position:0,available:true,valve_only_ready:true,battery:37};
+      const r = {key:'29/11/one',device:'trv-id',name:'TRV',mode:0,position:0,available:true,valve_only_ready:true,battery:37,maintenance:true,rssi:-64,calibrated:true,calibration_request:0};
       const b = {key:'29',name:'My bridge',device:'abc',version:3,pairing_modes:['valve_only','regulated'],firmware:'0.1.0',available:true,radiators:[r]};
       const data = {bridges:[b],sensors:[s],areas:{bath:'Bathroom'}};
       const panel = document.createElement(panelName); window.panel=panel;
@@ -92,6 +92,22 @@ with sync_playwright() as playwright:
     expect(
         page.get_by_role("link", name="Open TRV device", exact=True)
     ).to_have_attribute("href", "/config/devices/device/trv-id")
+    expect(page.get_by_text("-64 dBm", exact=True)).to_be_visible()
+    expect(page.get_by_text("Calibrated", exact=True)).to_be_visible()
+    page.get_by_text("TRV maintenance", exact=True).click()
+    trigger = page.get_by_role("button", name="Calibrate TRV", exact=True)
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    trigger.click()
+    assert not page.evaluate("calls.some(x=>x[0]==='calibrate')")
+    page.once("dialog", lambda dialog: dialog.accept())
+    trigger.click()
+    assert page.evaluate(
+        "calls.filter(x=>x[0]==='calibrate'&&x[1]==='29/11/one').length===1"
+    )
+    page.get_by_label("Automatic temperature control").select_option("4")
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="Apply control mode").click()
+    assert page.evaluate("calls.some(x=>x[0]==='regulator'&&x[2].enable===true)")
     page.get_by_text("Heating controls", exact=True).click()
     page.get_by_label("Opening (%)").fill("20")
     page.get_by_role("button", name="Set opening").click()
