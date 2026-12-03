@@ -112,9 +112,10 @@ class Manager:
                         await self.source_manager().cleanup(node.node_id)
 
     def registry_device(self, node, ep):
-        ident = get_device_id(self.client.server_info, node.endpoints[ep])
-        return dr.async_get(self.hass).async_get_device(
-            identifiers={("matter", f"deviceid_{ident}")}
+        adapter = get_matter(self.hass)
+        ident = get_device_id(adapter.matter_client.server_info, node.endpoints[ep])
+        return dr.async_get(self.hass).async_get_device_by_identifier(
+            ("matter", f"deviceid_{ident}"), adapter.config_entry.entry_id
         )
 
     def metadata(self, node, ep, fallback):
@@ -364,6 +365,9 @@ class Manager:
                         last_report=max(updates, default=None),
                     )
                 )
+            if self.compatibility:
+                for child in children:
+                    self.compatibility.describe(child)
             bridges.append(
                 dict(
                     self.metadata(n, 0, PRODUCT),
@@ -411,12 +415,7 @@ class Manager:
     ):
         if action == "snapshot":
             await self.discover_existing()
-            snapshot = self.snapshot()
-            if self.compatibility:
-                for bridge in snapshot["bridges"]:
-                    for row in bridge["radiators"]:
-                        self.compatibility.describe(row)
-            return snapshot
+            return self.snapshot()
         if action == "shelly_connect":
             return await self.compatibility.connect(key)
         if action == "shelly_disconnect":

@@ -52,9 +52,15 @@ class Compatibility:
     def describe(self, row):
         identity = self.identity(row["key"])
         row["shelly_port"] = self.ports.get(identity)
-        if (endpoint := self.endpoints.get(identity)) and (
-            device := dr.async_get(self.hass).async_get_device(
-                identifiers={("shelly", endpoint.addr)}
+        endpoint = self.endpoints.get(identity)
+        if not endpoint:
+            return
+        entry = self.hass.config_entries.async_entry_for_domain_unique_id(
+            "shelly", endpoint.mac
+        )
+        if entry and (
+            device := dr.async_get(self.hass).async_get_device_by_identifier(
+                ("shelly", endpoint.addr), entry.entry_id
             )
         ):
             row["shelly_device"] = device.id

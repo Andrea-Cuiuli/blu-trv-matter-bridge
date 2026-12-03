@@ -50,9 +50,7 @@ class ValveOpening(NumberEntity):
         self.compatibility = compatibility
         self.identity = identity
         self._attr_unique_id = identity + "/opening"
-        self._attr_device_info = dr.DeviceInfo(
-            identifiers={ident for ident in device.identifiers if ident[0] == "matter"}
-        )
+        self.device_entry = device
 
     @property
     def available(self):

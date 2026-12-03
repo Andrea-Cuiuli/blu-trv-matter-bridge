@@ -5,6 +5,7 @@ from homeassistant.components.update import UpdateDeviceClass, UpdateEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -25,7 +26,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
         first_discovery = not known
         for identity, row in manager.compatibility.rows.items():
             if identity not in known and (
-                device := dr.async_get(hass).async_get(row["device"])
+                device := dr.async_get(hass).async_get(
+                    row.get("shelly_device") or row["device"]
+                )
             ):
                 entity = TrvFirmwareUpdate(manager, identity, device)
                 known.add(identity)
@@ -58,15 +61,24 @@ class TrvFirmwareUpdate(CoordinatorEntity, UpdateEntity):
         self.compatibility = manager.compatibility
         self.identity = identity
         self._attr_unique_id = identity + "/trv_firmware"
-        self._attr_device_info = dr.DeviceInfo(
-            identifiers={ident for ident in device.identifiers if ident[0] == "matter"}
-        )
+        self.device_entry = device
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
         self.async_on_remove(
-            async_dispatcher_connect(self.hass, UPDATED, self.async_write_ha_state)
+            async_dispatcher_connect(self.hass, UPDATED, self.inventory_updated)
         )
+        self.inventory_updated()
+
+    @callback
+    def inventory_updated(self):
+        if row := self.compatibility.rows.get(self.identity):
+            device_id = row.get("shelly_device") or row["device"]
+            if self.registry_entry.device_id != device_id:
+                er.async_get(self.hass).async_update_entity(
+                    self.entity_id, device_id=device_id
+                )
+        self.async_write_ha_state()
 
     @property
     def available(self):

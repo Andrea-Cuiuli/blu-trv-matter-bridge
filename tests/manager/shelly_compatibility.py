@@ -17,9 +17,10 @@ from custom_components.better_thermostat.config_flow import (
 )
 from homeassistant import bootstrap, loader
 from homeassistant.components.matter.helpers import get_device_id
-from homeassistant.config_entries import ConfigEntries, ConfigEntryState
+from homeassistant.config_entries import ConfigEntries, ConfigEntry, ConfigEntryState
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.core_config import async_process_ha_core_config
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -138,17 +139,43 @@ async def test():
             connection=NS(connected=True),
         )
 
-        def register_device(ep, name):
+        matter_entry = ConfigEntry(
+            domain="matter",
+            title="Matter",
+            version=1,
+            minor_version=1,
+            source="user",
+            unique_id=None,
+            data={},
+            options={},
+            discovery_keys={},
+            subentries_data=[],
+        )
+        with patch.object(hass.config_entries, "async_setup", new_callable=AsyncMock):
+            await hass.config_entries.async_add(matter_entry)
+
+        def register_device(ep, name, owner=matter_entry):
             identifier = get_device_id(client.server_info, node.endpoints[ep])
             return dr.async_get(hass).async_get_or_create(
-                config_entry_id=manager_entry.entry_id,
+                config_entry_id=owner.entry_id,
                 identifiers={("matter", "deviceid_" + identifier)},
                 name=name,
             )
 
+        # 0.6.0 registered the Matter identifier under the manager's own entry.
+        old_device = register_device(11, manager_entry.title, owner=manager_entry)
         device = register_device(11, "Test Matter TRV")
-        register_device(12, "Second Matter TRV")
+        second_device = register_device(12, "Second Matter TRV")
+        assert old_device.id != device.id
         entries = er.async_get(hass)
+        old_update = entries.async_get_or_create(
+            "update",
+            DOMAIN,
+            identity + "/trv_firmware",
+            config_entry=manager_entry,
+            device_id=old_device.id,
+            suggested_object_id="existing_trv_firmware",
+        )
         matter = entries.async_get_or_create(
             "valve",
             "matter",
@@ -167,7 +194,7 @@ async def test():
             with (
                 patch(
                     "custom_components.blu_trv_bridge.manager.get_matter",
-                    return_value=NS(matter_client=client),
+                    return_value=NS(matter_client=client, config_entry=matter_entry),
                 ),
                 patch(
                     "custom_components.blu_trv_bridge.manager.read_catalogue",
@@ -207,6 +234,8 @@ async def test():
                 other_update = next(
                     e.entity_id for e in updates if e.device_id != device.id
                 )
+                assert update == old_update.entity_id
+                assert entries.async_get(other_update).device_id == second_device.id
                 await until(lambda: hass.states.is_state(update, "on"))
                 status = hass.states.get(update).attributes
                 assert (status["installed_version"], status["latest_version"]) == (
@@ -258,6 +287,28 @@ async def test():
                 row = {"key": trv_key}
                 compatibility.describe(row)
                 assert row["shelly_device"] == climate.device_id
+                area = ar.async_get(hass).async_get_or_create("Test bathroom")
+                dr.async_get(hass).async_update_device(
+                    climate.device_id, name_by_user="Bathroom TRV", area_id=area.id
+                )
+                await compatibility.refresh()
+                await until(
+                    lambda: entries.async_get(update).device_id == climate.device_id
+                )
+                await until(lambda: "Bathroom TRV" in hass.states.get(update).name)
+                displayed_device = dr.async_get(hass).async_get(
+                    entries.async_get(update).device_id
+                )
+                assert (
+                    displayed_device.name_by_user == "Bathroom TRV"
+                    and displayed_device.area_id == area.id
+                )
+                assert entries.async_get(other_update).device_id == second_device.id
+                assert entries.async_get(alias.entity_id).device_id == device.id
+                node.update_attribute("11/57/10", "20260728-102342/v1.5.0@aa8644cc")
+                await compatibility.refresh()
+                await until(lambda: hass.states.is_state(update, "on"))
+                assert not hass.states.get(update).attributes["supported_features"] & 1
                 signal = next(
                     e for e in children if e.entity_id.endswith("_signal_strength")
                 )
@@ -494,9 +545,16 @@ async def test():
                 assert float(hass.states.get(alias.entity_id).state) == 0
                 assert float(hass.states.get(number.entity_id).state) == 0
                 assert entries.async_get(number.entity_id).unique_id == number.unique_id
+                assert entries.async_get(update).device_id == climate.device_id
                 await compatibility.disconnect(trv_key)
                 assert identity not in compatibility.endpoints
+                await compatibility.refresh()
+                await until(lambda: entries.async_get(update).device_id == device.id)
                 await compatibility.connect(trv_key)
+                await compatibility.refresh()
+                await until(
+                    lambda: entries.async_get(update).device_id == climate.device_id
+                )
                 assert compatibility.ports[identity] == port
                 assert len(hass.config_entries.async_entries("shelly")) == 2
                 print(
