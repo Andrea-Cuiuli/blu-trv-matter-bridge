@@ -29,18 +29,18 @@ The regression test uses distinct Matter, manager and stock Shelly config entrie
 
 ## Transfer, progress and recovery
 
-Installation from HA remains a release blocker. The original gateway exposes a per-TRV update RPC to its own clients. Implementing the same feature with an independent BLE central requires the following evidence.
+The pilot completed one physical 1.5.0 → 1.5.2 update through the stock HA Shelly integration. The remaining release gates include acquiring future images on the running bridge and recovering from an interrupted transfer.
 
 | Stage | Established | Remaining acceptance test |
 | --- | --- | --- |
 | Select the application | Public model catalogue and encrypted GBL are accessible over trusted HTTPS. | Verify applicable hardware and bootloader, application identity and vendor validation rules. Define how to handle a catalogue change during acquisition. |
-| Enter update mode | Shelly documents a reconnection-address characteristic. Silicon Labs describes a reference OTA service and an application-controlled handover. | Identify the supported handover on a bonded BLU TRV and reconnect to the selected device’s update service. Verify how authorization carries over. |
-| Transfer and install | The reference bootloader supports GBL delivery. Shelly’s phone application supplies a supported update path. | Confirm transfer commands, accepted chunk sizes, acknowledgements, completion and error handling on this model. Report acknowledged progress and reread the full running build after restart. |
+| Enter update mode | The pilot used the OTA service and the TRV’s documented reconnection address to update one bonded TRV. | Verify handling of failed handover and reconnection on other supported hardware. |
+| Transfer and install | One enrolled TRV reported the full 1.5.2 build after a physical install from HA. | Measure elapsed transfer time and progress on hardware and exercise the error paths. |
 | Recover service | Shelly documents phone-based slow OTA recovery and the bootloader’s limited wake window. | On an isolated unit, interrupt transfer and verify recovery, bond, Matter endpoint, regulator mode, setpoint, valve position and independent control of other TRVs. |
 
 [Shelly BLU update and app downloads](https://shelly-api-docs.shelly.cloud/docs-ble/common/#support-over-the-air-firmware-update-ota) · [Gen3 gateway update method](https://shelly-api-docs.shelly.cloud/gen2/Devices/Gen3/ShellyBluGwG3/#blutrvupdatefirmware) · [Silicon Labs Bluetooth OTA reference](https://www.silabs.com/documents/public/application-notes/an1086-gecko-bootloader-bluetooth.pdf) · [Shelly recovery procedure](https://support.shelly.cloud/en/support/solutions/articles/103000339395-shelly-blu-trv-unresponsive-after-firmware-update)
 
-On the mounted 1.5.0 TRV, the operator found the Silicon Labs OTA service in normal mode. Its control characteristic advertised Write and Write Without Response. Reading that declaration established the device interface. Handover, bootloader discovery, transfer and recovery still require a physical install.
+On the mounted 1.5.0 TRV, the operator found the Silicon Labs OTA service in normal mode. Its control characteristic advertised Write and Write Without Response. The installation below exercised that interface on the same TRV.
 
 ### First installation from HA
 
@@ -48,9 +48,16 @@ Manager 0.7.0 and local S3 `0.7.0-pilot.1` exercise **Settings → Updates → S
 
 The S3 checks the enrolled peer and running firmware before requesting handover, reads its documented reconnection address, discovers the OTA service again and counts acknowledged data writes. A fresh bonded read of the complete target build confirms success. An interrupted or uncertain write requires operator inspection. The pilot serializes BLE operations on the bridge during transfer.
 
-In a local HA Core 2026.11.3 test, the renamed Shelly device acquired a stock update entity. HA issued an install through aioshelly, displayed acknowledged transfer progress and returned to up-to-date after the fixture reported the complete new build. The second fixture kept its own pending update. A changed catalogue was rejected before the Matter action. A separate HTTPS check compared the complete official image with the receiver's digest. The physical installation and the recovery test remain pending.
+In a local HA Core 2026.11.3 test, the renamed Shelly device acquired a stock update entity. HA issued an install through aioshelly, displayed acknowledged transfer progress and returned to up-to-date after the fixture reported the complete new build. The second fixture kept its own pending update. A changed catalogue was rejected before the Matter action. A separate HTTPS check compared the complete official image with the receiver's digest.
 
-On the pilot HA OS installation the operator saw **1.5.2** on the enrolled Shelly-compatible TRV in **Settings → Updates → Shelly**. This verifies discovery, device naming and grouping on the installation. Physical transfer requires a separate observation of the running build on the same enrollment.
+On the pilot HA OS installation the operator saw **1.5.2** on the enrolled Shelly-compatible TRV in **Settings → Updates → Shelly**. After installing the offer, the operator read **Reachable** and **`20261118-081429/v1.5.2@1cf4e423`** on that TRV’s bridge card. This is the build the bridge reads over bonded BLE and publishes on the Matter child. It matches the vendor target and confirms the physical 1.5.0 → 1.5.2 update for this device.
+
+| Reading after the update | Observed value |
+| --- | --- |
+| Valve opening, target and regulation | 0%, 20 °C, Valve only |
+| TRV temperature and regulator reading | 18.9 °C on both, internal sensor |
+| Battery and BLE signal | 37%, −60 dBm |
+| Valve fault and calibration | Clear, Calibrated |
 
 For the mounted-device test, record the opening, target, regulation and endpoint, pause its room thermostat and start one install on the named TRV. After restart check the full build, bond, same endpoint and heating readbacks before resuming control. If transfer stops, inspect the TRV and follow the manufacturer's recovery instructions. The phone recovery procedure can use a fresh battery. [Shelly recovery instructions](https://support.shelly.cloud/en/support/solutions/articles/103000339395-shelly-blu-trv-unresponsive-after-firmware-update)
 
@@ -58,9 +65,9 @@ For the mounted-device test, record the opening, target, regulation and endpoint
 
 Use the same installed HA manager and S3 firmware to discover and install a subsequent eligible model release. The user should only select the named TRV under **Settings → Updates → Shelly** and confirm. HA or the bridge must acquire and stage the official image at runtime, check applicable hardware, handle a changed or unavailable catalogue, and verify the restarted TRV. Manual imports, a newly compiled S3 application, phone pairing and an original Shelly gateway are outside the everyday workflow. Validate interruption, recovery and availability of other enrolled TRVs before deployment. The local pilot exercises one release pair and still requires its image to be staged at build time.
 
-In the 0.7.0 pilot the HA download verifies the vendor file against the SHA-256 advertised by the S3. The manager discards those downloaded bytes after hashing. The S3 reads its BLE transfer bytes from a file linked into its application, and its advertised target is compiled as the full 1.5.2 build ID. A successful 1.5.2 install can therefore establish physical transfer, while staging a subsequent release requires a change to the receiver.
+In the 0.7.0 pilot the HA download verifies the vendor file against the SHA-256 advertised by the S3. The manager discards those downloaded bytes after hashing. The S3 reads its BLE transfer bytes from a file linked into its application, and its advertised target is compiled as the full 1.5.2 build ID. Staging a subsequent release requires a change to the receiver.
 
-A second-release test ran against the same receiver fixture after it reported 1.5.2. When its simulated catalogue advanced to 1.5.3, the manager reported the new version, the Shelly RPC returned an empty offer, and the fixture received no additional install action. 1.5.3 was a test value. The next staging test must start with an empty receiver cache, deliver official image bytes after boot, and compare the receiver's full build ID and digest with the downloaded file before enabling installation.
+A second-release test ran against the same receiver fixture after it reported 1.5.2. When its simulated catalogue advanced to 1.5.3, the manager reported the new version, the Shelly RPC returned an empty offer, and the fixture received no additional install action. 1.5.3 was a test value. The next staging test must start with an empty receiver cache, deliver official image bytes after boot, and compare the receiver's full build ID and digest with the downloaded file before enabling installation. The same 1.5.2 file can exercise this staging check on an already updated TRV without another BLE write.
 
 ## Standard Matter exposure
 
