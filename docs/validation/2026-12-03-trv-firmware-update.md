@@ -50,11 +50,17 @@ The S3 checks the enrolled peer and running firmware before requesting handover,
 
 In a local HA Core 2026.11.3 test, the renamed Shelly device acquired a stock update entity. HA issued an install through aioshelly, displayed acknowledged transfer progress and returned to up-to-date after the fixture reported the complete new build. The second fixture kept its own pending update. A changed catalogue was rejected before the Matter action. A separate HTTPS check compared the complete official image with the receiver's digest. The physical installation and the recovery test remain pending.
 
+On the pilot HA OS installation the operator saw **1.5.2** on the enrolled Shelly-compatible TRV in **Settings → Updates → Shelly**. This verifies discovery, device naming and grouping on the installation. Physical transfer requires a separate observation of the running build on the same enrollment.
+
 For the mounted-device test, record the opening, target, regulation and endpoint, pause its room thermostat and start one install on the named TRV. After restart check the full build, bond, same endpoint and heating readbacks before resuming control. If transfer stops, inspect the TRV and follow the manufacturer's recovery instructions. The phone recovery procedure can use a fresh battery. [Shelly recovery instructions](https://support.shelly.cloud/en/support/solutions/articles/103000339395-shelly-blu-trv-unresponsive-after-firmware-update)
 
 ### Acceptance for everyday updates
 
 Use the same installed HA manager and S3 firmware to discover and install a subsequent eligible model release. The user should only select the named TRV under **Settings → Updates → Shelly** and confirm. HA or the bridge must acquire and stage the official image at runtime, check applicable hardware, handle a changed or unavailable catalogue, and verify the restarted TRV. Manual imports, a newly compiled S3 application, phone pairing and an original Shelly gateway are outside the everyday workflow. Validate interruption, recovery and availability of other enrolled TRVs before deployment. The local pilot exercises one release pair and still requires its image to be staged at build time.
+
+In the 0.7.0 pilot the HA download verifies the vendor file against the SHA-256 advertised by the S3. The manager discards those downloaded bytes after hashing. The S3 reads its BLE transfer bytes from a file linked into its application, and its advertised target is compiled as the full 1.5.2 build ID. A successful 1.5.2 install can therefore establish physical transfer, while staging a subsequent release requires a change to the receiver.
+
+A second-release test ran against the same receiver fixture after it reported 1.5.2. When its simulated catalogue advanced to 1.5.3, the manager reported the new version, the Shelly RPC returned an empty offer, and the fixture received no additional install action. 1.5.3 was a test value. The next staging test must start with an empty receiver cache, deliver official image bytes after boot, and compare the receiver's full build ID and digest with the downloaded file before enabling installation.
 
 ## Standard Matter exposure
 

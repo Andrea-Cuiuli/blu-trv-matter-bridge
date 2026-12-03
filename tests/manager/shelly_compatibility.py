@@ -647,6 +647,19 @@ async def test():
                     hass.states.get(stock).attributes["installed_version"] == "v1.5.2"
                 )
                 assert hass.states.is_state(other_update, "on")
+                # The unchanged pilot has one image. A later model release can be
+                # discovered even though its bytes cannot be installed by this receiver.
+                fetch_catalogue.return_value = "20261203-090000/v1.5.3@12345678"
+                offer = await compatibility.endpoints[identity].rpc(
+                    "BluTrv.CheckForUpdates", {}
+                )
+                assert offer == {"fw_id": None}
+                await compatibility.refresh()
+                await until(lambda: hass.states.is_state(update, "on"))
+                assert hass.states.get(update).attributes["latest_version"] == "1.5.3"
+                assert compatibility.rows[identity]["trv_update_build"] == target_build
+                assert ota_attempts == [0x800B]
+                image_check.assert_awaited_once()
                 print(
                     "Stock Shelly update entity on renamed TRV: install, progress, build readback, mismatched catalogue and second enrollment passed."
                 )
