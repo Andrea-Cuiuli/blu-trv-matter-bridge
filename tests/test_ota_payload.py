@@ -30,6 +30,11 @@ class OtaPayloadTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 ota.validate_payload(bad, self.tags, 6)
 
+    def test_build_7_patch_on_recovery_build_8_reports_both_versions(self):
+        with self.assertRaisesRegex(ValueError, r"requires S3 build 7\. The bridge reports build 8"):
+            ota.validate_payload(self.patch, {5: 7, 6: 7}, 8)
+        ota.validate_payload(self.patch, {5: 8, 6: 8}, 8)
+
     def test_full_image_checks_target_descriptor_and_esp_image_hash(self):
         app = bytearray(144)
         app[0], app[12], app[23] = 0xE9, 9, 1

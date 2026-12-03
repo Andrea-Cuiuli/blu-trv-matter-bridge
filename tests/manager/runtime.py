@@ -68,6 +68,7 @@ async def test():
                 "0/40/2": 65521,
                 "0/40/4": 32768,
                 "0/40/9": 1,
+                "0/40/10": "0.1.0",
                 "11/57/18": uid,
                 "11/129/65532": 1,
                 "11/513/65532": 1,
@@ -120,6 +121,10 @@ async def test():
             now = datetime.now(UTC)
             live = MatterNode(MatterNodeData(29, now, now, 1, True, True, dict(attrs)))
             client.get_nodes.return_value = [live, sensor, unrelated]
+            live.update_attribute("0/40/9", 8)
+            live.update_attribute("0/40/10", "0.4.1-recovery.1")
+            card = manager.snapshot()["bridges"][0]
+            assert (card["version"], card["firmware"]) == (8, "0.4.1-recovery.1")
             live.update_attribute("11/129/6", 19)
             assert manager.snapshot()["bridges"][0]["radiators"][0]["position"] == 19
             live.update_attribute("11/57/17", False)
@@ -248,16 +253,18 @@ async def test():
                 sent[0][2]["position"] == 20 and sent[1][2]["entity_id"] == "valve.bath"
             )
             image = Path(sys.argv[1]).read_bytes()
-            target = validate(image, 65521, 32768, 1)
-            for bad, vid, running in (
-                (image, 1, 1),
-                (image[:-1], 65521, 1),
-                (image, 65521, target["version"]),
-                (image[:-1] + bytes([image[-1] ^ 1]), 65521, 1),
+            running = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+            target = validate(image, 65521, 32768, running)
+            for bad, vid, actual, reason in (
+                (image, 1, running, "vendor/product"),
+                (image[:-1], 65521, running, "uploaded file"),
+                (image, 65521, target["version"], "Only a newer build"),
+                (image[:-1] + bytes([image[-1] ^ 1]), 65521, running, "SHA-256"),
             ):
                 try:
-                    validate(bad, vid, 32768, running)
-                except ValueError:
+                    validate(bad, vid, 32768, actual)
+                except ValueError as exc:
+                    assert reason in str(exc), exc
                     continue
                 raise AssertionError("Accepted incompatible or corrupt OTA")
             client.check_node_update = AsyncMock(
@@ -271,6 +278,18 @@ async def test():
             )
             client.update_node = AsyncMock()
             client.upload_ota_file = AsyncMock()
+            # The old interview and a past install request can both describe another slot.
+            bridge.node_data.attributes["0/40/9"] = target["version"]
+            manager.ota_record(bridge)["requested"] = target
+            remote.update({"0/40/2": 65521, "0/40/4": 32768})
+            try:
+                await manager.import_image(bridge, image)
+            except ValueError as exc:
+                assert "running build" in str(exc), exc
+            else:
+                raise AssertionError("Imported without a current S3 version")
+            client.upload_ota_file.assert_not_awaited()
+            remote["0/40/9"] = running
             assert await manager.command("check", "29", {}) == target
             for wrong in (target["version"] + 1, target["version"]):
                 try:
@@ -280,7 +299,8 @@ async def test():
                 raise AssertionError("Installed an unreviewed image")
             manager.store = Mock()
             manager.store.async_save = AsyncMock()
-            assert await manager.import_image(bridge, image) == target
+            assert await manager.import_image(bridge, bytearray(image)) == target
+            client.upload_ota_file.assert_awaited_once_with(image)
             await manager.command("install", "29", {"version": target["version"]})
             client.update_node.assert_awaited_once_with(29, target["version"])
             assert manager.snapshot()["bridges"][0]["requested"] == target

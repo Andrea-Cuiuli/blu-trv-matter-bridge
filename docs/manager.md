@@ -77,6 +77,8 @@ From the repository root, build the S3 OTA image locally:
 
 The generated file is `firmware/build/blu-trv-bridge-s3-<version>.ota`. For a bridge running Matter software version 6 or later, the manager also accepts a smaller update for the exact installed base. Select the corresponding `-from-N.ota` file and use the same import and install controls. [Build and select a wireless patch](updates.md#smaller-wireless-updates)
 
+Manager **0.5.1** shows the numeric S3 build on the bridge card and reads it directly from the bridge when validating an import. For example, S3 **0.4.0** is build **7**, and **0.4.1-recovery.1** is build **8**. An update from the latter needs a patch generated from that exact recovery image, ending in `-from-8.ota`. The full target image is an alternative when a matching patch is unavailable. The manager’s own Marketplace version identifies the HA integration.
+
 ## Validation
 
 The regression suite covers fresh sensor and permission reads, unrelated entries, shared sensors, failed writes, restart cleanup and an offline source. The HA runtime test uses real panel registration and authorization with a fixture Matter controller. Chromium drives the mobile interface with fixture devices. Run the optional tests with HA Core 2026.11.3's Matter dependencies, the matching client, and Playwright with Chromium installed:

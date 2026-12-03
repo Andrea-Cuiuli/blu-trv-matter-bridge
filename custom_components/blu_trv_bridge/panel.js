@@ -151,7 +151,8 @@ class BridgePanel extends HTMLElement {
     for (const b of this.data.bridges) {
       const states = ["Unknown","Idle","Checking","Query delayed","Downloading","Applying","Application delayed","Rolling back","Waiting for user consent"];
       const status = this.live.get(b.key);
-      if (status) status.textContent = [b.available ? "Online" : "Offline", "S3 firmware " + pretty(b.firmware),
+      if (status) status.textContent = [b.available ? "Online" : "Offline",
+        "S3 firmware " + pretty(b.firmware) + (b.version == null ? "" : " (build "+b.version+")"),
         "Update state " + (states[b.ota_state] || "Unknown"), b.progress == null ? "" : b.progress+"%",
         b.requested ? (b.available && b.version === b.requested.version && b.firmware === b.requested.name ? "Running version confirmed: " :
           "Last install requested: ")+b.requested.name : ""].filter(Boolean).join(" · ");

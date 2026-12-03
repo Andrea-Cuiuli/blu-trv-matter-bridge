@@ -383,3 +383,11 @@ See [maintainer responsibilities](../../MAINTAINERS.md) for the public project a
 Local S3 application SHA-256 `de7f67f0b351d3d9ecbae598d42152bf072bbecb494e337c2100af6b4268fb88`. The 128,766-byte Matter patch reconstructed this application from the original 0.4.0 application. The manager accepted the wrapped patch for numeric base 7 and target 9. Native host suites, Python checks, a mobile Chromium panel and a temporary HA Core 2026.11.3 instance with stock Shelly and BT 2.0.0 passed. The HA fixture exercised calibration dispatch, the protected mode switch in both directions, connected-link RSSI, and scoped percentage control. The motor, radio sample and changed regulator mode on installed equipment require separate observations.
 
 For a mounted TRV on permanent power, first verify reachability, current position, mode, calibration and the dBm reading in HA. During a suitable service window, record initial settings, pause the selected room's competing commands, perform one calibration and wait for its receipt, then check reported position and mode. Exercise a deliberate regulator change and restoration, verifying the original setpoint, chosen opening and normal heating control afterward. [TRV maintenance](../manager.md#service-an-enrolled-trv)
+
+### Installation from the running recovery build
+
+On December 3 the operator observed **0.4.1-recovery.1** on the bridge card. Manager 0.5.0 rejected the patch for build 7 at import. The archived full recovery application (build 8) matched its recorded SHA-256. A new 129,210-byte patch reconstructed the same 0.5.0 application and passed the installed manager's checks for build 8. The patch file SHA-256 is `863cbc3b6fad332ed54d648712e264aceecd0de70f1e69fbc73d6ebac75d6faf`. With the board on permanent power, the operator installed it over Thread and confirmed S3 **0.5.0** and the enrolled TRV reachable in Home Assistant.
+
+### Maintenance readings on one installed TRV
+
+After the update, the operator read **Calibrated**, **−60 dBm** and **Valve only** on the enrolled TRV's manager card. The valve reported 0% open, an internal sensor reading of 18 °C, a target of 20 °C, 37% battery and a clear valve fault. The TRV reported firmware 1.5.0. These readings establish the baseline for testing a calibration request and a regulator-mode change.

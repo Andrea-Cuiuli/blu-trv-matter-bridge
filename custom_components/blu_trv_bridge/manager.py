@@ -145,11 +145,24 @@ class Manager:
         key = f"ota/{self.client.server_info.compressed_fabric_id}/{node.node_id}"
         return self.ledger.setdefault(key, {})
 
+    async def read_ota_identity(self, node):
+        # A previous interview can describe a different OTA slot after a reboot.
+        if not node.available or not self.client.connection.connected:
+            raise ValueError("The bridge is offline. Retry when it is reachable.")
+        paths = ["0/40/2", "0/40/4", "0/40/9"]
+        values = await self.client.read_attribute(node.node_id, paths)
+        if not isinstance(values, dict) or any(
+            type(values.get(path)) is not int or not 0 <= values[path] <= maximum
+            for path, maximum in zip(paths, (0xFFFF, 0xFFFF, 0xFFFFFFFF), strict=True)
+        ):
+            raise ValueError("Could not read the S3 vendor, product and running build from the bridge.")
+        return values[paths[0]], values[paths[1]], values[paths[2]]
+
     async def import_image(self, node, image):
         from .ota import validate
 
-        a = node.node_data.attributes
-        info = validate(image, a["0/40/2"], a["0/40/4"], a["0/40/9"])
+        vendor, product, running = await self.read_ota_identity(node)
+        info = validate(image, vendor, product, running)
         await self.client.upload_ota_file(bytes(image))
         self.ota_record(node)["imported"] = info
         await self.store.async_save(self.ledger)
@@ -223,10 +236,9 @@ class Manager:
         if self.diagnostics.get(key) is pending:
             self.diagnostics[key] = (node.node_data, now + 20, rows)
 
-    @staticmethod
-    def supports_maintenance(node):
-        version = node.node_data.attributes.get("0/40/9")
-        return type(version) is int and version >= 9
+    def supports_maintenance(self, node):
+        version = self.reported(node, node.node_data.attributes, 0, 40, 9)
+        return isinstance(version, int) and version >= 9
 
     async def discover_existing(self):
         for node in self.client.get_nodes():
@@ -335,8 +347,8 @@ class Manager:
                     self.metadata(n, 0, PRODUCT),
                     key=str(n.node_id),
                     available=n.available,
-                    firmware=a.get("0/40/10"),
-                    version=a.get("0/40/9"),
+                    firmware=self.reported(n, a, 0, 40, 10),
+                    version=self.reported(n, a, 0, 40, 9),
                     ota_state=self.reported(n, a, 0, 42, 2),
                     progress=self.reported(n, a, 0, 42, 3),
                     requested=self.ota_record(n).get("requested"),
@@ -436,16 +448,16 @@ class Manager:
                 return
             if action in {"check", "install"}:
                 n = self.bridge(key)
+                vendor, product, running = await self.read_ota_identity(n)
                 update = await self.client.check_node_update(n.node_id)
                 if not update:
                     if action == "install":
                         raise ValueError("The selected update is no longer available.")
                     return None
-                a = n.node_data.attributes
                 if (
-                    update.vid != a.get("0/40/2")
-                    or update.pid != a.get("0/40/4")
-                    or update.software_version <= a["0/40/9"]
+                    update.vid != vendor
+                    or update.pid != product
+                    or update.software_version <= running
                 ):
                     raise ValueError(
                         "Update identity or version does not match this bridge."
