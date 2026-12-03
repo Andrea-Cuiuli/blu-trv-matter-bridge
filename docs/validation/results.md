@@ -380,7 +380,7 @@ See [maintainer responsibilities](../../MAINTAINERS.md) for the public project a
 
 ## Wireless TRV maintenance in S3 0.5.0
 
-Local S3 application SHA-256 `de7f67f0b351d3d9ecbae598d42152bf072bbecb494e337c2100af6b4268fb88`. The 128,766-byte Matter patch reconstructed this application from the original 0.4.0 application. The manager accepted the wrapped patch for numeric base 7 and target 9. Native host suites, Python checks, a mobile Chromium panel and a temporary HA Core 2026.11.3 instance with stock Shelly and BT 2.0.0 passed. The HA fixture exercised calibration dispatch, the protected mode switch in both directions, connected-link RSSI, and scoped percentage control. The motor, radio sample and changed regulator mode on installed equipment require separate observations.
+Local S3 application SHA-256 `de7f67f0b351d3d9ecbae598d42152bf072bbecb494e337c2100af6b4268fb88`. The 128,766-byte Matter patch reconstructed this application from the original 0.4.0 application. The manager accepted the wrapped patch for numeric base 7 and target 9. Native host suites, Python checks, a mobile Chromium panel and a temporary HA Core 2026.11.3 instance with stock Shelly and BT 2.0.0 passed. The HA fixture exercised calibration dispatch, the protected mode switch in both directions, connected-link RSSI, and scoped percentage control. The [installed TRV observations](#maintenance-readings-on-one-installed-trv) cover the corresponding hardware checks.
 
 For a mounted TRV on permanent power, first verify reachability, current position, mode, calibration and the dBm reading in HA. During a suitable service window, record initial settings, pause the selected room's competing commands, perform one calibration and wait for its receipt, then check reported position and mode. Exercise a deliberate regulator change and restoration, verifying the original setpoint, chosen opening and normal heating control afterward. [TRV maintenance](../manager.md#service-an-enrolled-trv)
 
@@ -391,3 +391,9 @@ On December 3 the operator observed **0.4.1-recovery.1** on the bridge card. Man
 ### Maintenance readings on one installed TRV
 
 After the update, the operator read **Calibrated**, **−60 dBm** and **Valve only** on the enrolled TRV's manager card. The valve reported 0% open, an internal sensor reading of 18 °C, a target of 20 °C, 37% battery and a clear valve fault. The TRV reported firmware 1.5.0. These readings establish the baseline for testing a calibration request and a regulator-mode change.
+
+The operator then started one mechanical calibration from **TRV maintenance**. The mounted TRV showed `C0` and the operator observed the motor move. The manager subsequently showed **Last calibration request → TRV confirmed calibrated**. This verifies command delivery and post-command calibration readback for one mounted TRV through Home Assistant.
+
+On the same enrollment the operator applied **TRV regulation** and observed the **Regulation** reading change to **TRV**. After applying **Valve only**, the reading returned to **Valve only**. Both observations came from the reported mode on the TRV card.
+
+At the end of the sequence, the read-only **Valve opening** and **Target** readings again showed 0% and 20 °C. The operator resumed Better Thermostat for this TRV. Intermediate openings during motor movement were unmeasured.
