@@ -44,7 +44,7 @@ button,select,input{font:inherit;color:inherit;background:var(--card-background-
 button,a{cursor:pointer;color:var(--primary-color);font-weight:550}button{margin:.25rem .6rem .25rem 0}button:disabled{opacity:.5}
 label{display:inline-flex;vertical-align:bottom;flex-direction:column;gap:.2rem;margin:.4rem .6rem .4rem 0;max-width:100%;font-size:.9rem}input[type=number]{width:6rem}
 dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.3rem,1fr));gap:.6rem;margin:.6rem 0}dt{font-size:.82rem;color:var(--secondary-text-color)}dd{margin:0;font-variant-numeric:tabular-nums}
-p{margin:.5rem 0}details{border-top:1px solid var(--divider-color);padding:.65rem 0;margin-top:.5rem}summary{cursor:pointer;font-weight:600}
+p,dd{overflow-wrap:anywhere}p{margin:.5rem 0}details{border-top:1px solid var(--divider-color);padding:.65rem 0;margin-top:.5rem}summary{cursor:pointer;font-weight:600}
 [role=status]:not(:empty){padding:.65rem 1rem;border-left:3px solid var(--primary-color);margin-bottom:1rem}a{display:inline-block;margin:.3rem .8rem .3rem 0}main:has([aria-busy=true]) button{cursor:progress}
 `;
 
@@ -166,6 +166,18 @@ class BridgePanel extends HTMLElement {
           ["Regulator sensor",r.remote == null ? "Unknown" : (r.remote & 1 ? "External" : "Internal")],
           ["Regulator reading",pretty(r.regulator," °C")],["Valve fault",r.fault == null ? "Unknown" : r.fault ? "Problem" : "Clear"],
           ["TRV firmware",pretty(r.firmware)],["Last HA report",r.last_report ? new Date(r.last_report).toLocaleTimeString() : "Unknown"]];
+        if (r.staging_phase) {
+          const phase = {
+            waiting:"Waiting for an enrolled TRV", clock:"Waiting for the Home Assistant clock",
+            resolving:"Finding Shelly’s server", dns:"Check the Thread border router’s DNS and NAT64 route",
+            catalogue:"Checking Shelly’s catalogue", catalogue_error:"Could not read the catalogue over HTTPS",
+            version:"Catalogue version did not advance", downloading:"Downloading the model image",
+            memory:"Insufficient bridge PSRAM", download_error:"Firmware download incomplete",
+            format:"Unsupported firmware image", changed:"Catalogue changed during download",
+            ready:"Ready · "+pretty(r.staged_build)
+          }[r.staging_phase];
+          readings.push(["TRV firmware staging",phase]);
+        }
         if (r.maintenance) {
           readings.push(["Calibration",r.calibrated == null ? "Unknown" : r.calibrated ? "Calibrated" : "Uncalibrated"],
             ["TRV Bluetooth signal",pretty(r.rssi," dBm")]);
@@ -285,6 +297,8 @@ class BridgePanel extends HTMLElement {
     if (installState) update.append(element("p",installState));
     const release = this.releases.get(r.key);
     if (release) update.append(element("p","Shelly’s current TRV build: "+release.build));
+    if (release?.verified_digest && r.staged_build === release.build && r.staging_phase === "ready")
+      update.append(element("p","Staged image verified against Shelly · SHA-256 "+release.verified_digest));
     update.append(link("Open Home Assistant updates","/config/updates"),
       element("p",r.trv_update_build && (!release || release.build === r.trv_update_build)
         ? (r.shelly_device ? "Open Settings → Updates → Shelly and select this TRV to install an available release." : "Connect this TRV to the Shelly integration to install a supported release from Settings → Updates.")

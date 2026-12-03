@@ -110,6 +110,8 @@ async def test():
         ota_attempts = []
         target_build = "20261118-081429/v1.5.2@1cf4e423"
         ota_target = target_build
+        staging_phase = None
+        runtime_action = 0x8054
         diagnostic_errors = 0
         calibration = [{"0": 11, "1": "Calibrate TRV", "3": 11, "4": 1}]
 
@@ -119,11 +121,22 @@ async def test():
 
         async def command(_node_id, ep, request):
             nonlocal ota_state
-            if ep == 1 and request.actionID == 0x800B:
+            if ep == 1 and request.actionID in (0x800B, runtime_action):
+                assert type(request).__name__ == (
+                    "StartAction"
+                    if request.actionID == runtime_action
+                    else "InstantAction"
+                )
                 ota_attempts.append(request.actionID)
                 ota_state = 4
                 return None
             if ep == 0 and int(request.intent) == 1:
+                if staging_phase:
+                    if staging_phase != "ready":
+                        content = f"BLU TRV OTA v2 {staging_phase} - -\n"
+                    else:
+                        content = f"BLU TRV OTA v2 ready {ota_target} {'cd' * 32}\n11 {uid} {ota_state} 50 {runtime_action}\n"
+                    return {"status": 0, "logContent": content.encode()}
                 return {
                     "status": 0,
                     "logContent": f"BLU TRV OTA v1 {ota_target} {'ab' * 32}\n11 {uid} {ota_state} 50\n".encode(),
@@ -660,6 +673,50 @@ async def test():
                 assert compatibility.rows[identity]["trv_update_build"] == target_build
                 assert ota_attempts == [0x800B]
                 image_check.assert_awaited_once()
+                # The runtime receiver stages the next release without recreating the Shelly device.
+                node.update_attribute("0/40/9", 12)
+                staging_phase = "downloading"
+                manager.diagnostics.clear()
+                await compatibility.refresh()
+                assert not compatibility.rows[identity]["trv_update_build"]
+                staging_phase = "ready"
+                ota_target = fetch_catalogue.return_value
+                ota_state = 0
+                calibration[-1] = {
+                    "0": runtime_action,
+                    "1": "Install TRV 1.5.3",
+                    "3": 11,
+                    "4": 4,
+                }
+                manager.diagnostics.clear()
+                await compatibility.refresh()
+                await until(
+                    lambda: (
+                        hass.states.is_state(stock, "on")
+                        and hass.states.get(stock).attributes["latest_version"]
+                        == "v1.5.3"
+                    )
+                )
+                assert ota_attempts == [0x800B]
+                task = asyncio.create_task(
+                    hass.services.async_call(
+                        "update", "install", {"entity_id": stock}, blocking=True
+                    )
+                )
+                await until(lambda: ota_attempts == [0x800B, runtime_action])
+                ota_state = 6
+                attrs["11/57/10"] = ota_target
+                node.update_attribute("11/57/10", ota_target)
+                await compatibility.refresh()
+                await task
+                await until(lambda: hass.states.is_state(stock, "off"))
+                assert (
+                    hass.states.get(stock).attributes["installed_version"] == "v1.5.3"
+                )
+                assert image_check.await_count == 2
+                checked = await manager.command("releases", trv_key, {})
+                assert checked["verified_digest"] == "cd" * 32
+                assert ota_attempts == [0x800B, runtime_action]
                 print(
                     "Stock Shelly update entity on renamed TRV: install, progress, build readback, mismatched catalogue and second enrollment passed."
                 )

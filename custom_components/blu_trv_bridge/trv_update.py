@@ -5,6 +5,7 @@ import asyncio
 import re
 from enum import IntEnum
 from time import monotonic
+from typing import NamedTuple
 
 from chip.clusters.Objects import Actions, DiagnosticLogs
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -25,17 +26,56 @@ class TransferState(IntEnum):
     uncertain = 8
 
 
+class Staging(NamedTuple):
+    phase: str | None
+    build: str | None
+    rows: dict
+
+
 def parse_receipts(response):
     lines = diagnostic_lines(response)
-    if not 1 <= len(lines) <= 5 or not lines[0].startswith("BLU TRV OTA v1 "):
+    if not 1 <= len(lines) <= 5:
+        raise ValueError("Invalid TRV update log length.")
+    header = lines[0].split()
+    legacy = header[:4] == ["BLU", "TRV", "OTA", "v1"]
+    if legacy and len(header) == 6:
+        phase, target, digest = None, *header[4:]
+    elif header[:4] == ["BLU", "TRV", "OTA", "v2"] and len(header) == 7:
+        phase, target, digest = header[4:]
+        if phase not in {
+            "waiting",
+            "clock",
+            "resolving",
+            "dns",
+            "catalogue",
+            "catalogue_error",
+            "version",
+            "downloading",
+            "memory",
+            "download_error",
+            "format",
+            "changed",
+            "ready",
+        }:
+            raise ValueError("Unknown staging status.")
+        if target == digest == "-" and len(lines) == 1 and phase != "ready":
+            return Staging(phase, None, {})
+    else:
         raise ValueError("Unrecognized TRV update diagnostics.")
-    target, digest = lines[0].removeprefix("BLU TRV OTA v1 ").split()
     if not firmware_version(target) or not re.fullmatch("[a-f0-9]{64}", digest):
         raise ValueError("Unrecognized TRV update build.")
     rows = {}
     seen = set()
     for line in lines[1:]:
-        ep, uid, state, percent = line.split()
+        fields = line.split()
+        if len(fields) != (4 if legacy else 5):
+            raise ValueError("Invalid TRV update record length.")
+        action = None
+        if not legacy:
+            action = int(fields.pop())
+            if action and not 0x8000 <= action < 0xFFFF:
+                raise ValueError("Invalid TRV update action.")
+        ep, uid, state, percent = fields
         ep, state, percent = int(ep), int(state), int(percent)
         if (
             not 10 <= ep < 0x7FFF
@@ -45,8 +85,8 @@ def parse_receipts(response):
         ):
             raise ValueError("Invalid TRV update record.")
         seen.add(ep)
-        rows[ep, uid] = (target, TransferState(state), percent, digest)
-    return rows
+        rows[ep, uid] = (target, TransferState(state), percent, digest, action)
+    return Staging(phase, target, rows)
 
 
 async def receipts(client, node):
@@ -69,7 +109,7 @@ def newer(target, installed):
     )
 
 
-async def install(manager, fabric, key, report):
+async def install(manager, fabric, key, expected, report):
     client = manager.client
     node, ep = manager.trv(key)
     uid = key.rsplit("/", 1)[1]
@@ -82,7 +122,11 @@ async def install(manager, fabric, key, report):
         await manager.trv_catalogue.async_refresh()
         target = manager.trv_catalogue.data
         version = firmware_version(target)
-        if not manager.trv_catalogue.last_update_success or not version:
+        if (
+            not manager.trv_catalogue.last_update_success
+            or not version
+            or target != expected
+        ):
             raise ValueError("Cannot verify the current Shelly release.")
 
         def check_identity():
@@ -110,37 +154,46 @@ async def install(manager, fabric, key, report):
             return values.get(prefix + "10")
 
         installed = await physical()
-        row = (await receipts(client, node)).get((ep, uid))
+        stage = await receipts(client, node)
+        row = stage.rows.get((ep, uid))
+        if not row:
+            raise ValueError("The bridge has no verified image for this enrollment.")
+        action = (ep | 0x8000) if row[4] is None else row[4]
         actions = await client.read_attribute(node.node_id, ["1/37/0", "1/37/1"])
         if (
-            not newer(target, installed)
-            or not row
+            stage.phase not in (None, "ready")
+            or not action
+            or not newer(target, installed)
             or row[0] != target
             or row[1] not in (TransferState.idle, TransferState.failed)
             or not has_action(
                 actions.get("1/37/0"),
                 actions.get("1/37/1"),
                 ep,
-                ep | 0x8000,
+                action,
                 f"Install TRV {version}",
+                command_bit=4 if stage.phase else 1,
             )
         ):
             raise ValueError("The selected TRV has no matching installable release.")
         await verify_model_image(async_get_clientsession(manager.hass), target, row[3])
         if await physical() != installed:
             raise ValueError("The selected TRV changed during the release check.")
-        await client.send_device_command(
-            node.node_id, 1, Actions.Commands.InstantAction(actionID=ep | 0x8000)
+        command = (
+            Actions.Commands.StartAction
+            if stage.phase
+            else Actions.Commands.InstantAction
         )
+        await client.send_device_command(node.node_id, 1, command(actionID=action))
         await report("ota_begin")
         deadline = monotonic() + 260
         previous = -1
         while monotonic() < deadline:
             check_identity()
-            record = (await receipts(client, node)).get((ep, uid))
+            record = (await receipts(client, node)).rows.get((ep, uid))
             if not record or record[0] != target:
                 break
-            _, state, percent, digest = record
+            _, state, percent, digest, _action = record
             if digest != row[3]:
                 break
             if state == TransferState.confirmed and await physical() == target:

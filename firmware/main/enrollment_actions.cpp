@@ -39,16 +39,6 @@ bool request_window(bool mode) {
     return true;
 }
 
-bool install_action(size_t slot) {
-    if (!trv_update_capable(slot))
-        return false;
-    const auto id = physical_endpoint(slot) | 0x8000;
-    for (size_t i = 0; i < bridge::Enrollment::capacity; ++i)
-        if (physical_endpoint(i) == id)
-            return false;
-    return true;
-}
-
 class EnrollmentActions final : public DefaultServerCluster {
   public:
     EnrollmentActions() : DefaultServerCluster({aggregator_ep, Act::Id}) {}
@@ -65,7 +55,7 @@ class EnrollmentActions final : public DefaultServerCluster {
     CHIP_ERROR AcceptedCommands(const ConcreteClusterPath &,
                                 ReadOnlyBufferBuilder<DataModel::AcceptedCommandEntry> &out) override {
         static constexpr DataModel::AcceptedCommandEntry cmds[] = {
-            Act::Commands::InstantAction::kMetadataEntry};
+            Act::Commands::InstantAction::kMetadataEntry, Act::Commands::StartAction::kMetadataEntry};
         return out.ReferenceExisting(cmds);
     }
     DataModel::ActionReturnStatus ReadAttribute(const DataModel::ReadAttributeRequest &r,
@@ -110,9 +100,12 @@ class EnrollmentActions final : public DefaultServerCluster {
                     action.supportedCommands.Set(Act::CommandBits::kInstantAction);
                     action.state = Act::ActionStateEnum::kInactive;
                     ReturnErrorOnFailure(encoder.Encode(action));
-                    if (n >= 2 && install_action(n - 2)) {
-                        action.actionID = id | 0x8000;
-                        action.name = CharSpan::fromCharString("Install TRV 1.5.2");
+                    char name[32];
+                    if (auto install = n < 2 ? 0 : trv_install_action(n - 2, name, sizeof(name))) {
+                        action.actionID = install;
+                        action.supportedCommands.ClearAll();
+                        action.supportedCommands.Set(Act::CommandBits::kStartAction);
+                        action.name = CharSpan::fromCharString(name);
                         ReturnErrorOnFailure(encoder.Encode(action));
                     }
                 }
@@ -126,7 +119,8 @@ class EnrollmentActions final : public DefaultServerCluster {
                                                                TLV::TLVReader &input,
                                                                CommandHandler *handler) override {
         using Command = Act::Commands::InstantAction::DecodableType;
-        if (r.path.mCommandId != Act::Commands::InstantAction::Id)
+        if (r.path.mCommandId != Act::Commands::InstantAction::Id &&
+            r.path.mCommandId != Act::Commands::StartAction::Id)
             return Status::UnsupportedCommand;
         if (!handler)
             return Status::UnsupportedAccess;
@@ -136,15 +130,21 @@ class EnrollmentActions final : public DefaultServerCluster {
         if (subject.authMode != Access::AuthMode::kCase ||
             Access::GetAccessControl().Check(subject, path, Access::Privilege::kAdminister) != CHIP_NO_ERROR)
             return Status::UnsupportedAccess;
+        if (r.path.mCommandId == Act::Commands::StartAction::Id) {
+            Act::Commands::StartAction::DecodableType args;
+            ReturnErrorOnFailure(args.Decode(input));
+            char name[32];
+            for (size_t slot = 0; args.actionID && slot < bridge::Enrollment::capacity; ++slot)
+                if (trv_install_action(slot, name, sizeof(name)) == args.actionID)
+                    return request_trv_update(slot) ? Status::Success : Status::InvalidInState;
+            return Status::NotFound;
+        }
         Command args;
         ReturnErrorOnFailure(args.Decode(input));
         if (args.actionID != valve_only && args.actionID != regulated) {
             for (size_t slot = 0; slot < bridge::Enrollment::capacity; ++slot)
                 if (args.actionID != kInvalidEndpointId && args.actionID == physical_endpoint(slot))
                     return request_trv_calibration(args.actionID) ? Status::Success : Status::InvalidInState;
-            for (size_t slot = 0; slot < bridge::Enrollment::capacity; ++slot)
-                if (install_action(slot) && args.actionID == (physical_endpoint(slot) | 0x8000))
-                    return request_trv_update(slot) ? Status::Success : Status::InvalidInState;
             return Status::NotFound;
         }
         return request_window(args.actionID == regulated) ? Status::Success : Status::Busy;
@@ -190,6 +190,8 @@ void add_enrollment_actions(esp_matter::endpoint_t *ep) {
     }
     if (!command::get(cluster, Act::Commands::InstantAction::Id, COMMAND_FLAG_ACCEPTED))
         ESP_ERROR_CHECK(cluster::actions::command::create_instant_action(cluster) ? ESP_OK : ESP_FAIL);
+    if (!command::get(cluster, Act::Commands::StartAction::Id, COMMAND_FLAG_ACCEPTED))
+        ESP_ERROR_CHECK(cluster::actions::command::create_start_action(cluster) ? ESP_OK : ESP_FAIL);
     ESP_ERROR_CHECK(cluster::set_init_and_shutdown_callbacks(cluster, start, stop));
 }
 

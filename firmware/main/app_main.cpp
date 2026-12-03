@@ -493,6 +493,12 @@ extern "C" void app_main() {
     node::config_t config;
     auto *node = node::create(&config, changed, identify_cb);
     ESP_ERROR_CHECK(node ? ESP_OK : ESP_FAIL);
+    if (!cluster::get(endpoint::get(0), chip::app::Clusters::TimeSynchronization::Id)) {
+        cluster::time_synchronization::config_t clock{};
+        ESP_ERROR_CHECK(cluster::time_synchronization::create(endpoint::get(0), &clock, CLUSTER_FLAG_SERVER)
+                            ? ESP_OK
+                            : ESP_FAIL);
+    }
     add_trv_diagnostic_logs(endpoint::get(0));
     create_devices(node);
     ESP_ERROR_CHECK(esp_matter::start(nullptr));

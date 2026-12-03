@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "matter_trv_position.h"
+#include "bridge/trv_package.hpp"
 #include "bridge/trv_readback.hpp"
 #include "enrollment_actions.h"
 #include "physical_battery.h"
@@ -50,6 +51,7 @@ struct Feed {
 std::array<Feed, capacity> feeds;
 portMUX_TYPE feed_lock = portMUX_INITIALIZER_UNLOCKED;
 struct Published {
+    uint16_t update_action = 0;
     uint16_t ep = chip::kInvalidEndpointId;
     bridge::EnrollmentId identity{};
     bool reachable = false;
@@ -63,6 +65,7 @@ struct Published {
     uint32_t reachability_losses = 0;
 };
 std::array<Published, capacity> devices;
+trv_staging::Package staged;
 Feed get_feed(size_t slot);
 using namespace chip::app;
 namespace Valve = ValveConfigurationAndControl;
@@ -568,7 +571,50 @@ void publish_sensors(Published &d, PhysicalBattery &power, const bridge::TrvSens
     }
 }
 } // namespace
+namespace {
+// Action IDs must survive stale controller requests across reboot, re-enrollment and release changes.
+// Exhaustion disables new actions. A factory reset removes both NVS and the commissioned fabric.
+uint16_t allocate_update_action() {
+    nvs_handle_t handle;
+    if (nvs_open("trv_ota", NVS_READWRITE, &handle) != ESP_OK)
+        return 0;
+    uint16_t last = 0;
+    auto err = nvs_get_u16(handle, "action", &last);
+    if (err == ESP_ERR_NVS_NOT_FOUND)
+        last = 0x7fff;
+    else if (err != ESP_OK || last < 0x8000)
+        last = 0xffff;
+    uint16_t id = 0;
+    if (last < 0xfffe && nvs_set_u16(handle, "action", last + 1) == ESP_OK && nvs_commit(handle) == ESP_OK)
+        id = last + 1;
+    nvs_close(handle);
+    return id;
+}
+void refresh_staging() {
+    bool enrolled = false;
+    for (size_t i = 0; i < capacity; ++i) {
+        const auto &d = devices[i];
+        if (d.ep == chip::kInvalidEndpointId)
+            continue;
+        enrolled = true;
+        const auto state = trv_update::status(i, d.identity).state;
+        if (state >= trv_update::State::checking && state <= trv_update::State::confirming)
+            return;
+    }
+    if (!enrolled)
+        return;
+    trv_staging::poll();
+    auto package = trv_staging::current();
+    if (staged != package) {
+        staged = package;
+        for (auto &d : devices)
+            d.update_action = 0;
+        notify_trv_actions_changed();
+    }
+}
+} // namespace
 void publish_trv_positions() {
+    refresh_staging();
     for (size_t i = 0; i < capacity; ++i) {
         auto &d = devices[i];
         const auto feed = get_feed(i);
@@ -592,6 +638,12 @@ void publish_trv_positions() {
         if (bound) {
             service_room_source(i, d.ep, d.identity, now);
             publish_firmware(d, feed.firmware);
+            if (staged && !d.update_action &&
+                bridge::newer_trv_release(staged->build.data(), d.firmware.data())) {
+                const auto action = allocate_update_action();
+                d.update_action = action ? action : 0xffff;
+                notify_trv_actions_changed();
+            }
         }
         const auto level = bound ? feed.sample.current(d.identity, now, stale_ms) : std::nullopt;
         server.publish_level(level);
@@ -784,9 +836,16 @@ size_t format_trv_diagnostics(char *buffer, size_t size) {
 bool trv_update_capable(size_t slot) {
     const auto &d = devices[slot];
     const auto f = get_feed(slot);
-    return trv_update::packaged() && d.ep >= 10 && d.ep < 0x7fff && f.binding == d.identity &&
-           (std::strcmp(f.firmware.data(), trv_update::source) == 0 ||
-            std::strcmp(f.firmware.data(), trv_update::target) == 0);
+    return staged && d.ep >= 10 && d.ep < 0x7fff && f.binding == d.identity &&
+           bridge::parse_trv_release(f.firmware.data()).has_value();
+}
+uint16_t trv_install_action(size_t slot, char *name, size_t size) {
+    if (!trv_update_capable(slot) || !devices[slot].update_action || devices[slot].update_action == 0xffff ||
+        !bridge::newer_trv_release(staged->build.data(), devices[slot].firmware.data()))
+        return 0;
+    auto label = bridge::parse_trv_release(staged->build.data())->label;
+    snprintf(name, size, "Install TRV %.*s", int(label.size()), label.data());
+    return devices[slot].update_action;
 }
 bool request_trv_update(size_t slot) {
     if (!trv_update_capable(slot))
@@ -794,31 +853,32 @@ bool request_trv_update(size_t slot) {
     auto &d = devices[slot];
     auto f = get_feed(slot);
     const uint64_t now = esp_timer_get_time() / 1000;
-    const auto state = trv_update::status(slot, d.identity).state;
+    const auto state = trv_update::status(slot, d.identity, staged->build.data()).state;
     if (!d.reachable || !f.sample.current(d.identity, now, stale_ms) || !f.health.fresh(now, stale_ms) ||
         !f.health.errors || *f.health.errors || f.calibration_read_due ||
-        std::strcmp(f.firmware.data(), trv_update::source) != 0 ||
+        !bridge::newer_trv_release(staged->build.data(), f.firmware.data()) ||
+        staged != trv_staging::current() || std::strcmp(trv_staging::state(), "ready") != 0 ||
         (state != trv_update::State::idle && state != trv_update::State::failed))
         return false;
-    if (!queue_trv_firmware_update(slot, d.identity))
+    if (!queue_trv_firmware_update(slot, d.identity, staged, f.firmware))
         return false;
     d.next_poll = now;
     return true;
 }
 size_t format_trv_update_log(char *out, size_t size) {
-    if (!trv_update::packaged())
-        return 0;
-    size_t used =
-        snprintf(out, size, "BLU TRV OTA v1 %s %s\n", trv_update::target, trv_update::staged_digest());
+    size_t used = snprintf(out, size, "BLU TRV OTA v2 %s %s %s\n", trv_staging::state(),
+                           staged ? staged->build.data() : "-", staged ? staged->digest.data() : "-");
     if (used >= size)
         return 0;
     for (size_t i = 0; i < capacity; ++i) {
         if (!trv_update_capable(i))
             continue;
         const auto &d = devices[i];
-        const auto receipt = trv_update::status(i, d.identity);
-        const int n = snprintf(out + used, size - used, "%u %s %u %u\n", unsigned(d.ep),
-                               enrollment_uid(d.identity).data(), unsigned(receipt.state), receipt.percent);
+        const auto receipt = trv_update::status(i, d.identity, staged->build.data());
+        char name[32];
+        const int n = snprintf(out + used, size - used, "%u %s %u %u %u\n", unsigned(d.ep),
+                               enrollment_uid(d.identity).data(), unsigned(receipt.state), receipt.percent,
+                               unsigned(trv_install_action(i, name, sizeof(name))));
         if (n < 0 || size_t(n) >= size - used)
             return 0;
         used += n;

@@ -56,6 +56,7 @@ def reachable(row):
 class ShellyEndpoint:
     def __init__(self, identity, read, write, maintenance, candidate, install):
         self.candidate = candidate
+        self.last_offer = None
         self.install = install
         self.install_task = None
         self.read = read
@@ -161,7 +162,8 @@ class ShellyEndpoint:
                 else list(METHODS)
             }
         if method == "blutrv.checkforupdates":
-            return {"fw_id": await self.candidate()}
+            self.last_offer = await self.candidate()
+            return {"fw_id": self.last_offer}
         if method == "shelly.getconfig":
             return {
                 "sys": {
@@ -205,7 +207,14 @@ class ShellyEndpoint:
                 and row.get("trv_update_build")
             ):
                 try:
-                    await self.install(self.ota_event)
+                    if (
+                        not self.last_offer
+                        or self.last_offer != row["trv_update_build"]
+                    ):
+                        raise ValueError(
+                            "The TRV offer changed. Check for an update again."
+                        )
+                    await self.install(self.last_offer, self.ota_event)
                 except (
                     *DEVICE_ERRORS,
                     HomeAssistantError,

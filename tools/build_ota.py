@@ -28,6 +28,19 @@ def main():
             "This software version requires the delta receiver. Regenerate firmware/sdkconfig "
             "from the project defaults and rebuild before wrapping the application."
         )
+    if int(version) >= 12 and not all(
+        config.get(setting)
+        for setting in (
+            "SPIRAM_MODE_OCT",
+            "SPIRAM_USE_CAPS_ALLOC",
+            "OPENTHREAD_DNS64_CLIENT",
+            "MBEDTLS_HAVE_TIME_DATE",
+            "MBEDTLS_CERTIFICATE_BUNDLE",
+        )
+    ):
+        raise ValueError(
+            "Regenerate the S3 sdkconfig from the project defaults to enable runtime TRV staging."
+        )
     tool = (
         Path(os.environ["ESP_MATTER_PATH"])
         / "connectedhomeip/connectedhomeip/src/app/ota_image_tool.py"

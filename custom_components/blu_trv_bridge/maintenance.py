@@ -77,7 +77,7 @@ def parse_log(response, now):
     return rows
 
 
-def has_action(actions, lists, ep, action_id, name):
+def has_action(actions, lists, ep, action_id, name, *, command_bit=1):
     def fields(rows):
         return (
             {str(k): v for k, v in row.items()} for row in rows if isinstance(row, dict)
@@ -91,7 +91,7 @@ def has_action(actions, lists, ep, action_id, name):
             and row.get("1") == name
             and row.get("3") == ep
             and type(row.get("4")) is int
-            and row["4"] & 1
+            and row["4"] & command_bit
             for row in fields(actions)
         )
         and any(row.get("0") == ep and row.get("3") == [ep] for row in fields(lists))

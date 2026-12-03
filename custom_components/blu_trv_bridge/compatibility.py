@@ -31,6 +31,7 @@ class Compatibility:
         self.unsubscribe = None
         self.closed = False
         self.update_discovery = set()
+        self.stock_builds = {}
 
     async def start(self):
         self.ports = await self.store.async_load() or {}
@@ -117,6 +118,12 @@ class Compatibility:
         if not entry or entry.state != ConfigEntryState.LOADED:
             return
         key = (identity, entry.entry_id)
+        build = (row["trv_update_build"], row["trv_update_action_ready"])
+        if self.stock_builds.get(key) != build:
+            self.stock_builds[key] = build
+            coordinator = getattr(entry.runtime_data, "rpc_blu_trv_update", None)
+            if coordinator is not None:
+                self.hass.async_create_task(coordinator.async_request_refresh())
         if key in self.update_discovery:
             return
         self.update_discovery.add(key)
@@ -144,7 +151,11 @@ class Compatibility:
         async def candidate():
             catalogue = self.manager.trv_catalogue
             row = self.rows.get(identity)
-            if not row or not row.get("trv_update_build"):
+            if (
+                not row
+                or not row.get("trv_update_build")
+                or not row.get("trv_update_action_ready")
+            ):
                 return None
             await catalogue.async_refresh()
             if (
@@ -162,7 +173,9 @@ class Compatibility:
             lambda value: self.write(identity, value),
             lambda action, data: self.maintenance(identity, action, data),
             candidate,
-            lambda report: trv_update.install(self.manager, fabric, key, report),
+            lambda expected, report: trv_update.install(
+                self.manager, fabric, key, expected, report
+            ),
         )
         if not port:
             # An HA Shelly config entry can outlive stopping this listener.

@@ -81,12 +81,12 @@ The parent device's firmware field identifies the S3 application.
 
 Manager 0.6.0 publishes a native Home Assistant update entity on each identified BLU TRV. The model catalogue is fetched once for all enrollments, from Shelly’s public HTTPS repository. Each TRV supplies its own installed version over BLE. Open **Settings → Updates** to see a newer release. A catalogue outage makes the offered version unknown. Normal heating continues locally. [Manager instructions](manager.md#update-firmware)
 
-On a bridge with a matching staged image, manager 0.7.0 exposes installation through the stock Shelly integration on the named TRV. The first hardware trial uses local S3 `0.7.0-pilot.1` (Matter build 10). Only this receiver includes the verified vendor application. Build it for personal testing with the official model file and the pinned SDK.
+### Automatic staging on S3 0.8.0
 
-```sh
-python3 tools/prepare_trv_update.py
-./tools/dev.sh idf.py -C firmware -DBLU_TRV_152_PILOT=ON build
-./tools/dev.sh python3 tools/build_ota.py
-```
+Install manager v0.8.0 and update the S3 once to 0.8.0 (Matter build 12) through **Bridge firmware**. After an enrolled TRV reconnects, its bridge checks Shelly’s stable SBTR-001AEU catalogue. It checks again every 12 hours and retries failures with backoff. For each new eligible release the S3 downloads the encrypted application directly from Shelly into PSRAM. After a bridge restart it reacquires the image. Heating and BLE control operate locally throughout staging.
 
-Install that S3 wrapper once through **Bridge firmware**. After the TRV reconnects, open **Settings → Updates → Shelly**, select the named TRV and review its version. The default S3 build excludes vendor images. Pass `-DBLU_TRV_152_PILOT=OFF` when switching back in a previously configured build directory. Keep pilot wrappers private. Shelly BLE Debug provides a phone recovery path. One enrolled TRV completed the 1.5.2 install and reported the new build over BLE. Automatic staging of future images and recovery after interruption remain open. [Downstream investigation, recovery and everyday-update acceptance](validation/2026-12-03-trv-firmware-update.md)
+The reference board uses octal PSRAM. The existing Thread border router must provide outbound HTTPS and DNS resolution, including NAT64 for an IPv4-only vendor server. Home Assistant supplies the bridge clock through Matter Time Synchronization when needed. The **TRV firmware staging** reading shows progress or the reason for a retry. **TRV firmware → Check TRV firmware** compares the ready bridge digest with an independent HTTPS download. This read-only check also works when the TRV already runs the current release.
+
+For an eligible update, open **Settings → Updates → Shelly → [TRV name] → Install**. The S3 compares the bonded TRV’s model, hardware ID 0, bootloader 5 and running firmware with the request before entering its bootloader. The manager checks the manufacturer’s current bytes and release ID again. A new stage or enrollment gets a new Matter StartAction ID. The transfer retains its selected bytes through completion and requires the restarted TRV to report the full expected build.
+
+The supported model package is an encrypted GBL v3 application of at most 2 MiB. A new container profile or hardware revision requires review. The earlier 0.7.0 pilot used a private image embedded in the S3 application. Its manager compatibility remains available for that release pair. [Pilot results, recovery and staging validation](validation/2026-12-03-trv-firmware-update.md)

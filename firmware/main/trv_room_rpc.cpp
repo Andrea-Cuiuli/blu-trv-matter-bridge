@@ -74,9 +74,11 @@ int response_data(uint16_t c, const ble_gatt_error *err, ble_gatt_attr *a, void 
         };
         const auto *hw = cJSON_GetObjectItemCaseSensitive(info, "hw_id");
         const auto *bl = cJSON_GetObjectItemCaseSensitive(info, "bl_ver");
-        eligible = text_is("model", "BluTRV") && text_is("app", "BluTRV") &&
-                   (text_is("hw_id", "0") || (cJSON_IsNumber(hw) && hw->valuedouble == 0)) &&
-                   cJSON_IsNumber(bl) && bl->valuedouble == 5 && text_is("fw_id", trv_update::source);
+        eligible =
+            text_is("model", "BluTRV") && text_is("app", "BluTRV") &&
+            (text_is("hw_id", "0") || (cJSON_IsNumber(hw) && hw->valuedouble == 0)) && cJSON_IsNumber(bl) &&
+            bl->valuedouble == 5 &&
+            trv_update::matches_source(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(info, "fw_id")));
     }
     const bool valid = cJSON_IsObject(json) && parsed == response.data() + received;
     cJSON_Delete(json);

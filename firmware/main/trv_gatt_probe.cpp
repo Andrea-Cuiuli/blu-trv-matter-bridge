@@ -1120,7 +1120,9 @@ bool selected_address(const char *text, ble_addr_t &selected, bool pairing_requi
 CommandAdmission queue_operation(Operation selected_operation, size_t slot, const ble_addr_t &target,
                                  bridge::TrvPositionWrite request = {},
                                  const bridge::EnrollmentId &identity = {},
-                                 bridge::TrvSetpointWrite setpoint = {}, RoomRequest room = {}) {
+                                 bridge::TrvSetpointWrite setpoint = {}, RoomRequest room = {},
+                                 const trv_staging::Package &package = {},
+                                 const bridge::TrvFirmware &installed = {}) {
     if (waiting_for_calibration(slot) && selected_operation != Operation::probe)
         return CommandAdmission::ble_busy;
     if (ble_diagnostic_scan_active())
@@ -1130,7 +1132,8 @@ CommandAdmission queue_operation(Operation selected_operation, size_t slot, cons
     bool expected = false;
     if (!active.compare_exchange_strong(expected, true))
         return CommandAdmission::ble_busy;
-    if (selected_operation == Operation::update && !trv_update::preparing(slot, identity)) {
+    if (selected_operation == Operation::update &&
+        !trv_update::preparing(slot, identity, package, installed)) {
         active.store(false);
         return CommandAdmission::invalid;
     }
@@ -1312,9 +1315,11 @@ bool queue_trv_maintenance(size_t slot, const bridge::EnrollmentId &id, TrvMaint
     return slot < bridge::Enrollment::capacity &&
            queue_operation(op, slot, {}, {}, id) == CommandAdmission::accepted;
 }
-bool queue_trv_firmware_update(size_t slot, const bridge::EnrollmentId &id) {
+bool queue_trv_firmware_update(size_t slot, const bridge::EnrollmentId &id,
+                               const trv_staging::Package &package, const bridge::TrvFirmware &installed) {
     return slot < bridge::Enrollment::capacity &&
-           queue_operation(Operation::update, slot, {}, {}, id) == CommandAdmission::accepted;
+           queue_operation(Operation::update, slot, {}, {}, id, {}, {}, package, installed) ==
+               CommandAdmission::accepted;
 }
 bool queue_position_read(size_t slot) {
     return slot < bridge::Enrollment::capacity &&

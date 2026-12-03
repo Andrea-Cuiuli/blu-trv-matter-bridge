@@ -37,7 +37,7 @@ jobs:
           echo "$RUNNER_TEMP/bridge-host/bin" >> "$GITHUB_PATH"
       - name: Check C++ source formatting
         run: bash tools/format.sh --check
-      - name: Build and test reconciliation, BLE decoding and enrollment on the host
+      - name: Build and test reconciliation, BLE decoding, enrollment and TRV firmware staging
         run: |
           cmake -S . -B build/host -G Ninja
           cmake --build build/host

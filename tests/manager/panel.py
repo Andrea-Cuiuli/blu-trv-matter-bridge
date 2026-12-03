@@ -39,6 +39,7 @@ with sync_playwright() as playwright:
         """(panelName) => {
       const s = {key:'27/1', name:'Room sensor', ep:1, temperature:19.2, available:true};
       const r = {key:'29/11/one',device:'trv-id',name:'TRV',mode:0,position:0,available:true,valve_only_ready:true,battery:37,maintenance:true,rssi:-64,calibrated:true,calibration_request:0};
+      Object.assign(r,{staging_phase:"ready",staged_build:"20261118-081429/v1.5.2@1cf4e423"});
       const b = {key:'29',name:'My bridge',device:'abc',version:3,pairing_modes:['valve_only','regulated'],firmware:'0.1.0',available:true,radiators:[r]};
       const data = {bridges:[b],sensors:[s],areas:{bath:'Bathroom'}};
       const panel = document.createElement(panelName); window.panel=panel;
@@ -49,7 +50,7 @@ with sync_playwright() as playwright:
         if(action==='snapshot') return structuredClone(data);
         if(action==='source') return source;
         if(action==='assign') {source=args.sensor?[args.sensor]:[];return {targets:source,cleanup_pending:false};}
-        if(action==='releases') return {build:'20261118-081429/v1.5.2@1cf4e423',published:'1.5.2'};
+        if(action==='releases') return {build:'20261118-081429/v1.5.2@1cf4e423',published:'1.5.2',verified_digest:'ab'.repeat(32)};
         if(action==='name') Object.assign(r,{name:args.name,area:args.area});
         if(action==='shelly_connect') Object.assign(r,{shelly_port:30200,shelly_device:"stock-shelly-device"});
         if(action==='shelly_disconnect') Object.assign(r,{shelly_port:null,shelly_device:null});
@@ -100,6 +101,9 @@ with sync_playwright() as playwright:
     expect(page.get_by_text("Shelly’s current TRV build", exact=False)).to_contain_text(
         "20261118-081429/v1.5.2@1cf4e423"
     )
+    expect(
+        page.get_by_text("Staged image verified against Shelly", exact=False)
+    ).to_contain_text("ab" * 32)
     expect(
         page.get_by_role("link", name="Open Home Assistant updates")
     ).to_have_attribute("href", "/config/updates")

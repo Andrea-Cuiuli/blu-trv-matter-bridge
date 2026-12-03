@@ -743,7 +743,7 @@
   ],
   "application": {
     "path": "firmware/build/shelly_blu_bridge.bin",
-    "sha256": "de7f67f0b351d3d9ecbae598d42152bf072bbecb494e337c2100af6b4268fb88"
+    "sha256": "567998498f8571b63d6a9eab601ed712c495f3bd669813657d024a2794a1ee61"
   },
   "build_components": [
     "app_update",
@@ -941,31 +941,31 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/app_update/libapp_update.a",
-      "sha256": "908936d628bc35b82e2766c387e9b66bbf1041a7f0f6489db0cb9fce50efde92",
+      "sha256": "b96d5baf76fa680036c6ff416db3284903603af46a3038cfce74b33761463691",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/bootloader_support/libbootloader_support.a",
-      "sha256": "dc75d86e952e6eb86ca5e71477be6bbdcd7b55496558ff56c8c32344a7002c32",
+      "sha256": "197ed4b5d20db70461766d1aecbb4cb2c7cc326d063e4e89d1f4caaf2d843102",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/bridge_core/libbridge_core.a",
-      "sha256": "4f74dde08cc20b981860b549e32ab90e2b9e59e4010eddbaf09966f8bbc1d76a",
+      "sha256": "5621fef310a0c3161a969831e0133b22a66a5567826f2622344d844c8abd0e83",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/bt/libbt.a",
-      "sha256": "fa21fe77c025ccd468796c74c0b5e156522efa2fcf0fad13f2adc94d4c00fe7e",
+      "sha256": "b13311ee0a49526d8ffb84c8f9e6cba59fe785fc489dc362c1350ec5943ea58a",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/chip/lib/libCHIP.a",
-      "sha256": "f13d24eedfaf5e00126f9dbcd6a699b03a5b127f1716659f0e936f2ffdc3d85f",
+      "sha256": "2da3a31b18b9289f40bbdd068930fdf84a55bffda84e0833a6239fd4cc274127",
       "notice_review": "required"
     },
     {
@@ -977,481 +977,481 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/console/libconsole.a",
-      "sha256": "6aaba62772aba6f3b006267274978c32d21cad1b30972cebb2850e184b5d7200",
+      "sha256": "2f96d6f0ba4925fcdb64efd409b1968dd3f99ac828544bee0886c980f13ea9a7",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/cxx/libcxx.a",
-      "sha256": "eb5ac8b5fd4118d98d0a24952ca8da19626e00b1f3fee33043380603b5518226",
+      "sha256": "792ee95dbaff2ccf0114084e5c417a22579f1569162fea1d03c76d8471aa058b",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/efuse/libefuse.a",
-      "sha256": "1c7b5db1566810524940c2f481b9b0b50b66c220172b150ab6e36498a176195c",
+      "sha256": "3859a15c9964b5a54574e068dd6a0477bcfc17febbc19531384e8137bb6a4625",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp-tls/libesp-tls.a",
-      "sha256": "4695d4fca7a4cc52f19393433b3e5ea32c1b5a2e53396dba7624390befa34470",
+      "sha256": "4b8d87a0c311926537bcceaa44e61e4e083ec1bed111d2d935bafc066f3fcb4e",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_app_format/libesp_app_format.a",
-      "sha256": "c81e176997a8db0c87654de1ee24f82697d78b3ba1c773beb50e9812a1b83f58",
+      "sha256": "45af4443dfae72f0fd563cee2fd3e4436d5c83388e3b3c864ab9ff83080b3243",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_bootloader_format/libesp_bootloader_format.a",
-      "sha256": "dd4fd8d882143d36761af917c2028daf9e42b751c7d17545a2df2a2bcfe1c52c",
+      "sha256": "952868a9ef83e62df9899f15548b679bf2af20735e78715d39285c7bf65563c9",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_coex/libesp_coex.a",
-      "sha256": "0b3ae02ff75374c6205d71378e4dd8b262f7a318fb853e0644ef4a21221f8a73",
+      "sha256": "b583f4dba360c262a733a164e6b55f33d3e0cb5456145d57f97a76a605f2d9e8",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_common/libesp_common.a",
-      "sha256": "fef7fec53439c4b50a8c86b09dc15770d35874e32f1b155a34dee857a2157e99",
+      "sha256": "b46985be38977ce267c822256ba71d104437993dd3650669768b12f2edc1c967",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_driver_dma/libesp_driver_dma.a",
-      "sha256": "1465d6da57e47b715b9286a72b6883e87ad6de672560a4cc61b6def538984ff9",
+      "sha256": "eb865c864c4060c6a38236cee26424f9d5770a768b73b43920f5a543392c9817",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_driver_gpio/libesp_driver_gpio.a",
-      "sha256": "65c9a318a0bd056b27a5b05cde670cd72275d8ac5186c6d6214405ed266c71e5",
+      "sha256": "41f3381e7acc69385f05c2e9f5ea4bf20d1b900b11882be09d3aa061447837ef",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_driver_sd_intf/libesp_driver_sd_intf.a",
-      "sha256": "c62780a0208edd0985bfdee02bf323d63719723051712c72a5c038abd9dec9d4",
+      "sha256": "78495158aec09f44f125769a2ffd397cb0efe85158c568cdad879c6c3d2d9b9f",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_driver_sdmmc/libesp_driver_sdmmc.a",
-      "sha256": "81d7756ac22f3afffd85ef889a69b5c92d40d8bbb64a7a1aa61f5e4194368449",
+      "sha256": "45f40ce27e63e35e526c4ec0472ca9cec4ff9a99f116cb6f1888f32bfb304413",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_driver_sdspi/libesp_driver_sdspi.a",
-      "sha256": "14e6d33cb321d3dcf6ab1d899655746c94f9bd2d0c4e768e0e455d37bae81143",
+      "sha256": "46edcba10c956887da8da98753f581bffc0200964005e26e112d79af2a03f26a",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_driver_spi/libesp_driver_spi.a",
-      "sha256": "2cc947b5cbc0f4f0399f7bd176d98bb7d74daa12af761941246579d81ce25bf9",
+      "sha256": "a797c4ea0521f85afddb8d8713f6310dffe4231a3fc715c63e65186388b6a9ac",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_driver_uart/libesp_driver_uart.a",
-      "sha256": "8bdbfca9b1e82a360f4aec70b3b50504bce134f2094d08de0d24487d9354d977",
+      "sha256": "252d5c5e9a27f3d2ef9833b452181320c0e916fffabab484e2107c800bc4b1db",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_driver_usb_serial_jtag/libesp_driver_usb_serial_jtag.a",
-      "sha256": "f1b8dce017c30663c7ddf72db249e53c962a11792acdea6a3008f9cb989a8084",
+      "sha256": "36ab6638ce6bc2802ed8d3c5ce0a50ecb9737e58459903c83f51caede5286571",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_eth/libesp_eth.a",
-      "sha256": "7c83a66a1e7d03c48f7d975233179bc7d5ba038bec4950c60c0dd83b949d700c",
+      "sha256": "f53df8b95b711f18221f36b432237fef66682cbe311bca0a45935d29afe64456",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_event/libesp_event.a",
-      "sha256": "80881f62a53a90ce6d1d30936cc38c6a04a71da150c55a2a7f4b8eafe5c28ec8",
+      "sha256": "5d86b54f7d62267d4bb666e055d28a347462a8af641424e7eb93f4bc574bbb1f",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_gdbstub/libesp_gdbstub.a",
-      "sha256": "bfa90382b5209745b262dfba17f38f6385ce7e579f9ae38cb45eed610d118950",
+      "sha256": "f1a7ab9d129dc1f07bbdf6288b4a5bf467b4c2658886341bc92ace80e0ce877b",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_ana_conv/libesp_hal_ana_conv.a",
-      "sha256": "7b01159a686c2e01bbd5210b308f8f398cdb489a5be48fbced8c39d9bde2e86c",
+      "sha256": "08f05640f15ae179cf89f166f95d7e994744e6c41e536bdf73d39c332dfa63e7",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_clock/libesp_hal_clock.a",
-      "sha256": "82d4fe2dc016fd5f26365a3d956237a4929747e3010a08eb291cef656622ee84",
+      "sha256": "84b917f404d0c41cdbfd05a04f0a30f8ffa4953ccf4e9120894ef335521e9c08",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_dma/libesp_hal_dma.a",
-      "sha256": "5d13e5ef42810add0cfc329060391e5516ef33e58d7390f53b2d24ff43fb0826",
+      "sha256": "9f692fef7fa2b9e2fe4559e12b04d64389b215c0399469500438811bddc4f03f",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_gpio/libesp_hal_gpio.a",
-      "sha256": "bdd87423c5b0c16ce52933c39a7be9ebd4f9702191f8d7314fce07b77cd8df4a",
+      "sha256": "24841118064cd400f2db516f4b9e9c4c31e24fcd81643388ec20995ade78f800",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_gpspi/libesp_hal_gpspi.a",
-      "sha256": "fb92409e843e3de2f7fd08e1f200d056ed2b0a0b7aa8f4d98ae177df3891887c",
+      "sha256": "29f5e5fc372a4b72ff9af2c40abcdc5dbaebf27bbf7598a1161c01c786596120",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_mspi/libesp_hal_mspi.a",
-      "sha256": "b867023a1dab9c648f8271956bc4822355bce88c0d2d10d16fcc1dcf4ad90a1a",
+      "sha256": "192436a011590cdf268bdc731d2fb31e9dbe39a1d1ebf2284e9eb4b623949ec8",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_pmu/libesp_hal_pmu.a",
-      "sha256": "8a19580671966f2e0bb6b4fc1b542a310c942a395d4165b618364e81db314339",
+      "sha256": "82ab91e0d01c037776c970374030e8924d3e641d69faa33b8cb7160ed609ef5d",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_sd/libesp_hal_sd.a",
-      "sha256": "6da8b2eaeaf89cbf248d4146dd0bafd484105d6ceed14521e79f5f23b993bd2e",
+      "sha256": "c5b50f9d3e3c59eb8598b8a9fdc7672f4f6f1a78a722887698e41aa9120863e0",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_security/libesp_hal_security.a",
-      "sha256": "a137185aa25e84792b7d7d6cfae2b800ba691dc058371350c84ec634a980b7fd",
+      "sha256": "bb7631909c2ec2b161abcb7e404170e8040d2bba77bbd38759bffc05783d3813",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_systimer/libesp_hal_systimer.a",
-      "sha256": "c5c40d55a6887ebdc8a7b11dd8bf60847f312ea9c359a84f9ba3ff3b017e5ee1",
+      "sha256": "fb4023aeb90c888ac2350770e425e13587a14cd2fafe099ea67e01573fd50b63",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_timg/libesp_hal_timg.a",
-      "sha256": "d882f8328da38ce17092ca5f04edb8baf7f5abbd5aea3d3c74488b647a27c718",
+      "sha256": "81c7d46ba8669ce1345bd25c821f4d9a42be87c8f6f0a58a613aa76dbd4c6c6a",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_touch_sens/libesp_hal_touch_sens.a",
-      "sha256": "1d5c3fef76272c126d7750ad2d426e403c827eafa629bfeae6eece463dcd20b1",
+      "sha256": "3244d12904e9be5c623fb8dddac9639066992fafe54243d383b199a7e93821bb",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_uart/libesp_hal_uart.a",
-      "sha256": "670074e3b2ceb0ec5434fc1e14ac5a08605145cccfd6aff483351788e52d8e0e",
+      "sha256": "c3108ed67f743da9dfd9140db4814a0fa517d145f4b3191ef8a9c4a02e243943",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_usb/libesp_hal_usb.a",
-      "sha256": "200879eb452b2aaf893bafe6d730fc340c4cc4e5206025e31bc193084fe7aa68",
+      "sha256": "26184a2168de32d4e949d7c2eb36cf3774858238077e9b57ecc111cbabbd9816",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hal_wdt/libesp_hal_wdt.a",
-      "sha256": "9deba4547a88d33db10608aaea54c4c3120a65d9d936a4254aff7fb750da3c00",
+      "sha256": "c483345adb45698e09889ac0e738d5f5fb6e8f21a3eb98aacab9b1a09ecebdc2",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_http_client/libesp_http_client.a",
-      "sha256": "deaba68091f7cde7e5cd238c2858e9a4eca8ee87b03304bd08bee887d0491eca",
+      "sha256": "aed29e1b11b738a37884b7ca9fe04631fa02f89744d228563a13e68064641d6f",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_hw_support/libesp_hw_support.a",
-      "sha256": "8b0f5ea8d99aac393887bab35ad18b8338d233b48d6e7e0fbd1bb698e96e79ae",
+      "sha256": "a1481bb6179e68f8814dbb21ec38598e6ada7ff48be6a839e1b855a65f34041b",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_libc/libesp_libc.a",
-      "sha256": "3982ff046d18bc2c360886d9b4c2aa4fdacdf6b4fd67f97cf771ee803c0c8327",
+      "sha256": "34b74328b2a35cb96af428a95365645a0f3db46f442b5519432ddcaf189e3f3d",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_matter/libesp_matter.a",
-      "sha256": "a2509acbfcd8f1330572d41181c7c9e1c5b5f834df9056acb6d37e783a2ff5d4",
+      "sha256": "cbb54c1457e19e3cf12914df27dc0b4e78c5756cc0f1d3e6ad34da893b9e6890",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_mm/libesp_mm.a",
-      "sha256": "897fe5e9188b81b25dbfc6578ecbc3dcb7cb869dfbb14425f298202b51e92d63",
+      "sha256": "a1346f3c05925fec85fcab311ff8ea37ab5d847553475dad723ed699ef1a3d8f",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_netif/libesp_netif.a",
-      "sha256": "0aebade9f8f5263ff6060dee41a2bc3afc1348269baca7a74b9f18a137feac8e",
+      "sha256": "f357465da463826038e12580a859eb4b63dd2cea7653cb37d29980000dc6c5c4",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_partition/libesp_partition.a",
-      "sha256": "62b1d251590678dedae31218d7c1e75ddf00938be586fa8f7b2334934fdf93f4",
+      "sha256": "8703527c4b2aca927165219d63dc01d43a65302eb7cdd1eb1fda3ae8f0877658",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_phy/libesp_phy.a",
-      "sha256": "4d36656b2a5c6dfb06bd38286765cb2af11b5adc4fedaceb5bf412f45e370b53",
+      "sha256": "9d53d046f748fec9494878fa1bb0201ec7d8c86f4458396138a68b06cf93a19a",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_pm/libesp_pm.a",
-      "sha256": "ff423053675cf94fcec9e9743be456a45f1295927657806db6e2afff31b537b2",
+      "sha256": "e7a5f7715e47ac10ab6cd514267f2c370e6690e7c478cdc5a8da4071d9394613",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_psram/libesp_psram.a",
-      "sha256": "368cb8e19990b4458df041c8e76c141c2e039a4ee5cfe9cbe2415659e8a04cab",
+      "sha256": "497c13434381d5e809e11492f79761ee539d4a8e57dd6c9ffd69ff212a992caa",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_ringbuf/libesp_ringbuf.a",
-      "sha256": "f35dd4a51f71f896af9c08affd048b32463e17fc6d527fda4099216ed88ab744",
+      "sha256": "653727a4150de7235d2386f9304eb3dcacd129fa32bd0e288c163fe712bccc1c",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_rom/libesp_rom.a",
-      "sha256": "18996a4539d6802e43f3a682528cb1043d906a803aa855cc2635911ffc6553c5",
+      "sha256": "1437f1e941b0aefa50d01ef9c31563b8189b97be3d3482954099cd56805ce325",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_security/libesp_security.a",
-      "sha256": "ce8c1bfef7e5cc5a9b6804d07bdfb6233b34eff56ac895172322078c5a536a52",
+      "sha256": "7efaeeea45043e1b31c1140e4fe79b29027f0b33c86f0b634d69b395832a842d",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_stdio/libesp_stdio.a",
-      "sha256": "ca4a145d92187f7a0ce436ad5ae0c064b7b864614cd9eb22040d3fce075a70bb",
+      "sha256": "3592de1cd3b8f56102976befa1db671e7c4a151b55323285ba20a3cf1ed40bdb",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_system/libesp_system.a",
-      "sha256": "d10efd4110b23d056a97be3c4dcaaad52414746068b70c3b28ee54333903d283",
+      "sha256": "b08424ababb571970c0e465adf9a08c8269ebfa615aa9d775af2ff0250cb122c",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_timer/libesp_timer.a",
-      "sha256": "168658901898b78d130652731348195dcc21d9ad28142ea556bae82982664140",
+      "sha256": "76d2b2e821e127b24416f1e719fc2288414972dd2cfced923574e48e6705a3d9",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_wifi/libesp_wifi.a",
-      "sha256": "709fa4d51185f09bd4ce441e4f842cc17dcd1f52b6e534e540108a36c76c6981",
+      "sha256": "12b2cd0d28672ca16153d5fefa8ea122b4bab87fb6e9e5a386f43de2bae3f6cc",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/espressif__cjson/libespressif__cjson.a",
-      "sha256": "a665ec0d352aa576d1de16cb9d88d7f2cd221c1014149264598e4d2bedd9a5a0",
+      "sha256": "3a3280c4fca18bd8250a753c93ade5d13a445a8ac1160ed2e4d3d75ddb914fee",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/espressif__esp_delta_ota/libespressif__esp_delta_ota.a",
-      "sha256": "e236533096227685a5bc811eaa626d49e97526cf752eb0bd13cd5f49c9b2a5d6",
+      "sha256": "26975a7962d7e5ecc3b3d397bee58c78d6e7fc05e408efeca740d93985db38c9",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/espressif__esp_encrypted_img/libespressif__esp_encrypted_img.a",
-      "sha256": "3f6e13c6387b39ef21c80c4196fdfea25ceb40cadc9e437882c5cf00cdb8a46b",
+      "sha256": "7d55c8bc23180c634bb33e18b4b2c4fd8e0dda4a2cdc9846f519f1a31f87e525",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/espressif__esp_secure_cert_mgr/libespressif__esp_secure_cert_mgr.a",
-      "sha256": "a3ea8af1c09e4a253d174a304516387bf9a9d8fc553ce8d510a1f8189d67e262",
+      "sha256": "9fd7199d24f1f40605da68d0d39a2c8f77a02493eff70f258853650542c14238",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/espressif__mdns/libespressif__mdns.a",
-      "sha256": "fd7c6f2ce44644e4c127f766e1d9d5341bdaf2752539835ab998cb706158d4a4",
+      "sha256": "291775de1ceacccfb4540c325a932b92a14dcbc22ae30716d94820afcea0a6a7",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/fatfs/libfatfs.a",
-      "sha256": "ea742b263f24c3911c882a573542910d9116744acbfa11e3c230427f75638fdc",
+      "sha256": "22b1e0a0dc1da4e538f9d8804cc7ca7f5d0455d0eddfb59775a69d2be459ef4a",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/freertos/libfreertos.a",
-      "sha256": "c249cf5384d379c4616a5cd9a2a87f7e374056410a9d9f424ebd1a7d317a8d32",
+      "sha256": "3e4f1fcadebf3f42afdbde8b0d498b61e47ea45db899da6d68271d3029488bc1",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/hal/libhal.a",
-      "sha256": "13c0f4b02e3391ed54948860c3c028621f9c416f83c41bfb5f678fba91cfed89",
+      "sha256": "dc04c92dc5f3c1d10ba332d6682ff15f99055808f6aae8edb98cceb11388be37",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/heap/libheap.a",
-      "sha256": "b21cb8041c6087debf37503c42a08570d8e0122f168164a4104a155607b33aac",
+      "sha256": "df13a5279cd0838c01049aad30fc2eff141fd8f53a4374403373d0b475e33702",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/http_parser/libhttp_parser.a",
-      "sha256": "efb5c29d15728de44cb4f23222b609fb8abf347bc9d5d2652bb9bdc48268616d",
+      "sha256": "82c38421e2aaa048668cd14cb5c1d51cc96765b69502d71b29b82e5be3fb94e4",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/log/liblog.a",
-      "sha256": "f2eb9aae49ebb9fb8a247d028f26fa7ae7c9c5b8c81464be4e85ffa52851438b",
+      "sha256": "0761c9d30124f78205f9535115e6e0934dc4affebc46518d9c5529a419c90d1c",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/lwip/liblwip.a",
-      "sha256": "0af3580f51958aef04d6091411a97a09dd6de0afacc60c106e4eb4cd52393be4",
+      "sha256": "175061277c7ecee02727ee8cffdfccff3d832ee23953654b754ac226faf758f7",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/main/libmain.a",
-      "sha256": "98fa664424dc635a9fd57ca4a1a7460f6fbfac1f2f332f361d32feb494246b75",
+      "sha256": "b309345abc51d4c9815b48454a60024b42f409672df3a49edcd10bc4673cca36",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/mbedtls/libmbedtls.a",
-      "sha256": "7f908ef20b387ddd8edf99169eba5fc5093e46a4cab4d6173a596a3ed44ec3d6",
+      "sha256": "17725b114b49f4d501faa1583bb45d76466698fd5de666ab2542e68100cc900b",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/mbedtls/mbedtls/library/libmbedtls.a",
-      "sha256": "0005bd12fced461289b1eb48a4f81b27452c6efaa0e6dd48d1baefd7a8b13224",
+      "sha256": "3288a8eece8496c1ccf0ae29661f8d48debe5ccdce6f7bc88a5953fef8d2ac2c",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/mbedtls/mbedtls/library/libmbedx509.a",
-      "sha256": "8855cc5c04057900e89ecdfb1a8565a56b08dc3fa6735abeaedfcd8200ac20b7",
+      "sha256": "44ef075a029ae81e15eca40c9ca46142e42857a6c95c45c213a5a4a7e1b628a1",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/mbedtls/mbedtls/tf-psa-crypto/core/libtfpsacrypto.a",
-      "sha256": "3ab2713d06e2baa3824a641175f2a0b8f50a179d8942bf90c44a990d4d7025d3",
+      "sha256": "95113a83c8f12fad1e2f283910b97ef7da0ee7ae34106aec75df09926922f123",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/nvs_flash/libnvs_flash.a",
-      "sha256": "3984df398d93eded4d9fc2a83ed46b69aef2ba79b7cf96d3896465ee3f9ad2d9",
+      "sha256": "81f9966fbad2c950cb8ed2deed87b9e067f3d00a63772096c4d6b89e4a01a4db",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/nvs_sec_provider/libnvs_sec_provider.a",
-      "sha256": "2614c6964c88b42925c26fabf82f4412b14759d948d31850f22a3ef7304403bd",
+      "sha256": "270b38d6299cd8a27aa1fcc9dcc0b00f4156bd08bc68a5597fd42a967d64d2ab",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/openthread/libopenthread.a",
-      "sha256": "00d73c0cd9d3725653d87f841d3bb5869afd07a3a377a16bd738e58f1879d41f",
+      "sha256": "7095e38afddbe0133205047e9d9fcc131fa61e5e1f92e0b420fddffb50ab4972",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/pthread/libpthread.a",
-      "sha256": "501d220bbae58d9a2b0adebfa235be2277a57cc52dad420f52e960330f5b9369",
+      "sha256": "24c000282cfb0d717d9d9722d2658da4105746c9126b4b4d7a12640db734072c",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/sdmmc/libsdmmc.a",
-      "sha256": "456981486450fd5f2922dcedc2c60da922357a934baac2cdb770031ba223143c",
+      "sha256": "2a1d3cddafbeefa27cc78b85378b6ebe68e656cc5c6c8467c28c60cacce558e6",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/soc/libsoc.a",
-      "sha256": "f035b38cc17ce72eafd9fecd8ec9d9a5fb376998d2e975022250e80b29a33ad1",
+      "sha256": "539b0e764b7fb25f2f37ca26f79e2f0d4afc18fa426df0b7a1c3af0db519bd93",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/spi_flash/libspi_flash.a",
-      "sha256": "7547e0c7fb12d2ebdd6cf3afac6a32758ea9f76be57559d50cac2fa30ce62c8a",
+      "sha256": "5f55ef17b7e5770480bfecb9c5fd58cbef12beeafaa963329d6090d11b9fc201",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/tcp_transport/libtcp_transport.a",
-      "sha256": "8dce7604f22de3420cfb95bf044a850f2968faaad76254d794fd0b958b451538",
+      "sha256": "9a43a2178c53b342670a49212cd74cc259433b4366f84cf4ff8191a86102d89a",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/vfs/libvfs.a",
-      "sha256": "e4c5387426f13cdd974822e238d02e84d852e005b03a84338e0b78eaa986cb02",
+      "sha256": "1ba1b0685e6f520ee3cfef9d6b9e745fe64d7498f14b04abf5c976958d267534",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/wear_levelling/libwear_levelling.a",
-      "sha256": "725de720b62485fc645666075f489480765a11b676ba99bd9bbc2a8dd6ab959a",
+      "sha256": "9b68f2aae490ff40004c4387440b109bd6ccfacdde2fe1e46d852a70907a01cd",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/wpa_supplicant/libwpa_supplicant.a",
-      "sha256": "959e5f144ee44e55914fd64606ea136e7e018eefe768ed0d374a27983ecf809c",
+      "sha256": "70a43c25fda5d039f70642e907d82bdc33012509856c76a86e83e5efac2b9021",
       "notice_review": "required"
     },
     {
       "target": "esp32s3",
       "path": "esp-idf/xtensa/libxtensa.a",
-      "sha256": "cace3067be9955d7daed1bb774ecf2fadd6cf9054c758a731f9d1f4e6ad97a4a",
+      "sha256": "440692736a85e32cd2880c2bcbb280c3b865c695447d6fed625e967d97752058",
       "notice_review": "required"
     },
     {

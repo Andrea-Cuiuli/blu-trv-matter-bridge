@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "trv_update.h"
 #include "bridge/enrollment.hpp"
+#include "bridge/trv_package.hpp"
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -19,11 +20,11 @@ struct Receipt {
     bridge::EnrollmentId id{};
     Status status{State::idle, 0};
     int64_t since = 0;
+    bridge::TrvFirmware target{};
 };
 std::array<Receipt, bridge::Enrollment::capacity> receipts;
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 size_t selected;
-#ifdef BLU_TRV_152_PILOT
 void report(State state, unsigned percent = 0) {
     portENTER_CRITICAL(&lock);
     auto &r = receipts[selected];
@@ -31,9 +32,8 @@ void report(State state, unsigned percent = 0) {
     r.since = esp_timer_get_time();
     portEXIT_CRITICAL(&lock);
 }
-extern const uint8_t image[] asm("_binary_pilot_trv_image_start");
-extern const uint8_t image_end[] asm("_binary_pilot_trv_image_end");
-constexpr size_t image_size = 496348;
+trv_staging::Package transfer;
+bridge::TrvFirmware source{};
 // The module has one caller on the NimBLE host queue and owns one transfer.
 ble_uuid_any_t svc_uuid, control_uuid, data_uuid;
 const ble_uuid16_t address_uuid = BLE_UUID16_INIT(0x2a03);
@@ -95,8 +95,8 @@ int advance(uint16_t c, const ble_gatt_error *err, ble_gatt_attr *, void *arg) {
         return 0;
     }
     offset += pending; // Only acknowledged writes count.
-    report(State::transferring, unsigned(100 * offset / image_size));
-    if (offset == image_size) {
+    report(State::transferring, unsigned(100 * offset / transfer->size));
+    if (offset == transfer->size) {
         const uint8_t end = 3;
         const int rc = ble_gattc_write_flat(c, control, &end, 1, ending, token());
         finalized = rc == 0;
@@ -107,8 +107,8 @@ int advance(uint16_t c, const ble_gatt_error *err, ble_gatt_attr *, void *arg) {
             stop(BLE_HS_EBADDATA);
             return 0;
         }
-        pending = std::min({image_size - offset, mtu - 3, size_t(244)});
-        check(ble_gattc_write_flat(c, data, image + offset, pending, advance, token()));
+        pending = std::min({transfer->size - offset, mtu - 3, size_t(244)});
+        check(ble_gattc_write_flat(c, data, transfer->bytes + offset, pending, advance, token()));
     }
     return 0;
 }
@@ -251,33 +251,24 @@ int reconnection_address(uint16_t c, const ble_gatt_error *err, ble_gatt_attr *a
         stop(BLE_HS_EBADDATA);
     return BLE_HS_EDONE;
 }
-#endif
 } // namespace
-const char *staged_digest() {
-#ifdef BLU_TRV_152_PILOT
-    return BLU_TRV_IMAGE_SHA256;
-#else
-    return nullptr;
-#endif
-}
-bool packaged() {
-#ifdef BLU_TRV_152_PILOT
-    return uintptr_t(image_end) - uintptr_t(image) == image_size;
-#else
-    return false;
-#endif
-}
-bool preparing(size_t slot, const bridge::EnrollmentId &id) {
-    if (!packaged() || slot >= receipts.size())
+bool preparing(size_t slot, const bridge::EnrollmentId &id, const trv_staging::Package &package,
+               const bridge::TrvFirmware &installed) {
+    if (!package || slot >= receipts.size() ||
+        !bridge::newer_trv_release(package->build.data(), installed.data()))
         return false;
     selected = slot;
+    transfer = package;
+    source = installed;
     portENTER_CRITICAL(&lock);
-    receipts[slot] = {id, {State::checking, 0}, esp_timer_get_time()};
+    receipts[slot] = {id, {State::checking, 0}, esp_timer_get_time(), package->build};
     portEXIT_CRITICAL(&lock);
     return true;
 }
+bool matches_source(const char *observed) {
+    return observed && transfer && !std::strcmp(observed, source.data());
+}
 void start_normal(uint16_t c, bool (*secure)(), void (*end)(int)) {
-#ifdef BLU_TRV_152_PILOT
     if (!initialized) {
         if (ble_uuid_from_str(&svc_uuid, "1d14d6ee-fd63-4fa1-bfa4-8f47b42119f0") ||
             ble_uuid_from_str(&control_uuid, "f7bf3564-fb6d-4e53-88a4-5e37e0326063") ||
@@ -298,12 +289,8 @@ void start_normal(uint16_t c, bool (*secure)(), void (*end)(int)) {
         return;
     }
     check(ble_gattc_read_by_uuid(c, 1, UINT16_MAX, &address_uuid.u, reconnection_address, token()));
-#else
-    end(BLE_HS_ENOTSUP);
-#endif
 }
 bool handover_disconnected(void (*finished)(int)) {
-#ifdef BLU_TRV_152_PILOT
     if (!done || ended || !handover || boot)
         return false;
     boot = true;
@@ -320,16 +307,11 @@ bool handover_disconnected(void (*finished)(int)) {
         check(rc);
     }
     return true;
-#else
-    return false;
-#endif
 }
 void cancel_normal() {
-#ifdef BLU_TRV_152_PILOT
     if (initialized)
         ble_npl_callout_stop(&timer);
     done = nullptr;
-#endif
 }
 void operation_finished(size_t slot, const bridge::EnrollmentId &id, bool failed) {
     if (failed && slot < receipts.size()) {
@@ -340,21 +322,23 @@ void operation_finished(size_t slot, const bridge::EnrollmentId &id, bool failed
         portEXIT_CRITICAL(&lock);
     }
     cancel_normal();
+    transfer.reset();
 }
 void firmware_observed(size_t slot, const bridge::EnrollmentId &id, const char *build) {
     portENTER_CRITICAL(&lock);
     auto &r = receipts[slot];
     if (r.id == id && (r.status.state == State::confirming || r.status.state == State::uncertain) &&
-        !std::strcmp(build, target))
+        !std::strcmp(build, r.target.data()))
         r.status = {State::confirmed, 100};
     portEXIT_CRITICAL(&lock);
 }
-Status status(size_t slot, const bridge::EnrollmentId &id) {
+Status status(size_t slot, const bridge::EnrollmentId &id, const char *target) {
     portENTER_CRITICAL(&lock);
     auto &r = receipts[slot];
     if (r.status.state == State::confirming && esp_timer_get_time() - r.since > 120000000)
         r.status.state = State::uncertain;
-    auto value = r.id == id ? r.status : Status{State::idle, 0};
+    auto value =
+        r.id == id && (!target || !std::strcmp(target, r.target.data())) ? r.status : Status{State::idle, 0};
     portEXIT_CRITICAL(&lock);
     return value;
 }

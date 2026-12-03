@@ -5,10 +5,10 @@ import asyncio
 import logging
 from contextlib import suppress
 from datetime import timedelta
-from time import monotonic
+from time import monotonic, time_ns
 
 from aiohttp import ClientError
-from chip.clusters.Objects import Actions, DiagnosticLogs
+from chip.clusters.Objects import Actions, DiagnosticLogs, TimeSynchronization
 from chip.clusters.Types import NullValue
 from homeassistant.components.matter.helpers import get_device_id, get_matter
 from homeassistant.helpers import area_registry as ar
@@ -260,14 +260,24 @@ class Manager:
             rows = parse_log(result, now)
         except (TypeError, *DEVICE_ERRORS):
             rows = {}
-        updates = {}
+        staging = trv_update.Staging(None, None, {})
         if self.reported(node, node.node_data.attributes, 0, 40, 9) >= 10:
             try:
-                updates = await trv_update.receipts(self.client, node)
+                staging = await trv_update.receipts(self.client, node)
+                if staging.phase == "clock":
+                    async with asyncio.timeout(6):
+                        await self.client.send_device_command(
+                            node.node_id,
+                            0,
+                            TimeSynchronization.Commands.SetUTCTime(
+                                UTCTime=time_ns() // 1000 - 946684800000000,
+                                granularity=TimeSynchronization.Enums.GranularityEnum.kMillisecondsGranularity,
+                            ),
+                        )
             except (TypeError, *DEVICE_ERRORS):
                 pass
         if self.diagnostics.get(key) is pending:
-            self.trv_updates[key] = (node.node_data, updates)
+            self.trv_updates[key] = (node.node_data, staging)
             self.diagnostics[key] = (node.node_data, now + 20, rows)
 
     def supports_maintenance(self, node):
@@ -332,7 +342,7 @@ class Manager:
                 )
                 offers = self.trv_updates.get(self.diagnostic_key(n))
                 offer = (
-                    offers[1].get((ep, endpoint_uid(a, ep)))
+                    offers[1].rows.get((ep, endpoint_uid(a, ep)))
                     if offers and offers[0] is n.node_data
                     else None
                 )
@@ -355,7 +365,16 @@ class Manager:
                         identified=bool(endpoint_uid(a, ep)) and ep in n.endpoints,
                         available=state and self.client.connection.connected,
                         maintenance=self.supports_maintenance(n),
-                        trv_update_build=offer[0] if offer else None,
+                        staging_phase=offers[1].phase
+                        if offers and offers[0] is n.node_data
+                        else None,
+                        staged_build=offers[1].build
+                        if offers and offers[0] is n.node_data
+                        else None,
+                        trv_update_build=offer[0]
+                        if offer and offers[1].phase in (None, "ready")
+                        else None,
+                        trv_update_action_ready=bool(offer and offer[4] != 0),
                         trv_update_state=offer[1].name if offer else None,
                         trv_update_percent=offer[2] if offer else None,
                         **(
@@ -441,14 +460,24 @@ class Manager:
         if action == "shelly_disconnect":
             return await self.compatibility.disconnect(key)
         if action == "releases":
-            self.trv(key)
+            node, ep = self.trv(key)
             await self.trv_catalogue.async_refresh()
             if not self.trv_catalogue.last_update_success:
                 raise ValueError("Could not read the Shelly TRV firmware catalogue.")
-            return {
-                "published": firmware_version(self.trv_catalogue.data),
-                "build": self.trv_catalogue.data,
-            }
+            build = self.trv_catalogue.data
+            result = {"published": firmware_version(build), "build": build}
+            if (
+                self.reported(node, node.node_data.attributes, 0, 40, 9) >= 12
+                and node.available
+            ):
+                stage = await trv_update.receipts(self.client, node)
+                row = stage.rows.get((ep, key.rsplit("/", 1)[1]))
+                if stage.phase == "ready" and row and row[0] == build:
+                    await trv_update.verify_model_image(
+                        async_get_clientsession(self.hass), build, row[3]
+                    )
+                    result["verified_digest"] = row[3]
+            return result
         async with self.lock:
             if action == "interview":
                 n = self.bridge(key)
