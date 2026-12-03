@@ -7,6 +7,7 @@
 #include "room_source.h"
 #include "trv_binding_store.h"
 #include "trv_gatt_probe.h"
+#include "trv_update.h"
 #include "trv_valve_cluster.h"
 #include <app/clusters/valve-configuration-and-control-server/CodegenIntegration.h>
 #include <app/reporting/reporting.h>
@@ -424,8 +425,11 @@ void observe_trv_climate(size_t slot, const bridge::EnrollmentId &id,
     portEXIT_CRITICAL(&feed_lock);
 }
 void observe_trv_firmware(size_t slot, const bridge::EnrollmentId &id, const bridge::TrvFirmware &value) {
+    if (slot >= capacity)
+        return;
+    trv_update::firmware_observed(slot, id, value.data());
     portENTER_CRITICAL(&feed_lock);
-    if (slot < capacity && feeds[slot].binding == id)
+    if (feeds[slot].binding == id)
         feeds[slot].firmware = value;
     portEXIT_CRITICAL(&feed_lock);
 }
@@ -621,7 +625,11 @@ void publish_trv_positions() {
                     ++d.reachability_losses;
             }
         }
-        if (bound && feed.calibration_read_due && now >= feed.calibration_read_due && now >= d.next_poll) {
+        if (bound && trv_update::status(i, d.identity).state == trv_update::State::confirming &&
+            now >= d.next_poll) {
+            d.next_poll = now + (queue_position_read(i) ? 10000 : 2000);
+        } else if (bound && feed.calibration_read_due && now >= feed.calibration_read_due &&
+                   now >= d.next_poll) {
             d.next_poll = now + (queue_position_read(i) ? 15000 : 2000);
         } else if (bound && now >= d.next_poll &&
                    (!level || now - feed.sample.observed_ms >= poll_ms || !feed.sensor_attempt_ms ||
@@ -769,6 +777,51 @@ size_t format_trv_diagnostics(char *buffer, size_t size) {
         if (n < 0 || size_t(n) >= size - used)
             return 0;
         used += size_t(n);
+    }
+    return used;
+}
+
+bool trv_update_capable(size_t slot) {
+    const auto &d = devices[slot];
+    const auto f = get_feed(slot);
+    return trv_update::packaged() && d.ep >= 10 && d.ep < 0x7fff && f.binding == d.identity &&
+           (std::strcmp(f.firmware.data(), trv_update::source) == 0 ||
+            std::strcmp(f.firmware.data(), trv_update::target) == 0);
+}
+bool request_trv_update(size_t slot) {
+    if (!trv_update_capable(slot))
+        return false;
+    auto &d = devices[slot];
+    auto f = get_feed(slot);
+    const uint64_t now = esp_timer_get_time() / 1000;
+    const auto state = trv_update::status(slot, d.identity).state;
+    if (!d.reachable || !f.sample.current(d.identity, now, stale_ms) || !f.health.fresh(now, stale_ms) ||
+        !f.health.errors || *f.health.errors || f.calibration_read_due ||
+        std::strcmp(f.firmware.data(), trv_update::source) != 0 ||
+        (state != trv_update::State::idle && state != trv_update::State::failed))
+        return false;
+    if (!queue_trv_firmware_update(slot, d.identity))
+        return false;
+    d.next_poll = now;
+    return true;
+}
+size_t format_trv_update_log(char *out, size_t size) {
+    if (!trv_update::packaged())
+        return 0;
+    size_t used =
+        snprintf(out, size, "BLU TRV OTA v1 %s %s\n", trv_update::target, trv_update::staged_digest());
+    if (used >= size)
+        return 0;
+    for (size_t i = 0; i < capacity; ++i) {
+        if (!trv_update_capable(i))
+            continue;
+        const auto &d = devices[i];
+        const auto receipt = trv_update::status(i, d.identity);
+        const int n = snprintf(out + used, size - used, "%u %s %u %u\n", unsigned(d.ep),
+                               enrollment_uid(d.identity).data(), unsigned(receipt.state), receipt.percent);
+        if (n < 0 || size_t(n) >= size - used)
+            return 0;
+        used += n;
     }
     return used;
 }

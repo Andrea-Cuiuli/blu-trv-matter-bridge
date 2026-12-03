@@ -7,11 +7,13 @@ from ipaddress import IPv4Address
 
 from homeassistant.config_entries import SOURCE_ZEROCONF, ConfigEntryState
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 from homeassistant.helpers.storage import Store
 
+from . import trv_update
 from .shelly_rpc import HOST, ShellyEndpoint, reachable
 
 UPDATED = "blu_trv_bridge_compatibility_updated"
@@ -28,6 +30,7 @@ class Compatibility:
         self.lock = asyncio.Lock()
         self.unsubscribe = None
         self.closed = False
+        self.update_discovery = set()
 
     async def start(self):
         self.ports = await self.store.async_load() or {}
@@ -64,6 +67,16 @@ class Compatibility:
             )
         ):
             row["shelly_device"] = device.id
+            if row.get("trv_update_build"):
+                for entity in er.async_entries_for_device(
+                    er.async_get(self.hass), device.id
+                ):
+                    if entity.domain == "update" and entity.platform == "shelly":
+                        state = self.hass.states.get(entity.entity_id)
+                        if state and state.state == "on":
+                            row["shelly_update_version"] = state.attributes.get(
+                                "latest_version"
+                            )
 
     async def refresh(self, _now=None):
         async with self.lock:
@@ -92,7 +105,30 @@ class Compatibility:
                         # The persisted address may be temporarily busy at HA startup.
                         continue
                 if endpoint:
-                    await endpoint.notify(rows.get(identity))
+                    row = rows.get(identity)
+                    await endpoint.notify(row)
+                    if row and row.get("trv_update_build") and row.get("shelly_device"):
+                        self.discover_stock_update(identity, endpoint, row)
+
+    def discover_stock_update(self, identity, endpoint, row):
+        entry = self.hass.config_entries.async_entry_for_domain_unique_id(
+            "shelly", endpoint.mac
+        )
+        if not entry or entry.state != ConfigEntryState.LOADED:
+            return
+        key = (identity, entry.entry_id)
+        if key in self.update_discovery:
+            return
+        self.update_discovery.add(key)
+        # A receiver upgrade can happen while its loopback client is disconnected.
+        # Stock Shelly discovers new entity descriptions during entry setup.
+        if not any(
+            entity.domain == "update" and entity.platform == "shelly"
+            for entity in er.async_entries_for_device(
+                er.async_get(self.hass), row["shelly_device"]
+            )
+        ):
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
 
     async def write(self, identity, percent):
         fabric, key = identity.split("/", 1)
@@ -105,11 +141,28 @@ class Compatibility:
         await self.manager.command(action, key, data, maintenance_fabric=fabric)
 
     async def listen(self, identity, port):
+        async def candidate():
+            catalogue = self.manager.trv_catalogue
+            row = self.rows.get(identity)
+            if not row or not row.get("trv_update_build"):
+                return None
+            await catalogue.async_refresh()
+            if (
+                catalogue.last_update_success
+                and row["trv_update_build"] == catalogue.data
+                and trv_update.newer(catalogue.data, row["firmware"])
+            ):
+                return catalogue.data
+            return None
+
+        fabric, key = identity.split("/", 1)
         endpoint = ShellyEndpoint(
             identity,
             lambda: self.rows.get(identity),
             lambda value: self.write(identity, value),
             lambda action, data: self.maintenance(identity, action, data),
+            candidate,
+            lambda report: trv_update.install(self.manager, fabric, key, report),
         )
         if not port:
             # An HA Shelly config entry can outlive stopping this listener.

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Loopback Shelly Gen3 RPC subset for one directly controlled Matter TRV."""
 
+import asyncio
 import hashlib
 from time import monotonic, time
 
@@ -8,6 +9,7 @@ from aiohttp import WSMsgType, web
 from homeassistant.exceptions import HomeAssistantError
 
 from .manager import DEVICE_ERRORS
+from .releases import firmware_version
 
 HOST = "127.0.0.1"
 TRV_ID = 200
@@ -52,7 +54,10 @@ def reachable(row):
 
 
 class ShellyEndpoint:
-    def __init__(self, identity, read, write, maintenance):
+    def __init__(self, identity, read, write, maintenance, candidate, install):
+        self.candidate = candidate
+        self.install = install
+        self.install_task = None
         self.read = read
         self.write = write
         self.maintenance = maintenance
@@ -85,6 +90,9 @@ class ShellyEndpoint:
 
     async def stop(self):
         await self.close_clients()
+        if self.install_task and not self.install_task.done():
+            self.install_task.cancel()
+            await asyncio.gather(self.install_task, return_exceptions=True)
         if self.runner:
             await self.runner.cleanup()
             self.runner = None
@@ -123,6 +131,10 @@ class ShellyEndpoint:
             "target_C": row["setpoint"],
         }
 
+        if row.get("trv_update_build") and (
+            version := firmware_version(row.get("firmware"))
+        ):
+            status["fw_ver"] = "v" + version
         if row.get("maintenance"):
             status["rssi"] = row.get("rssi")
             mask = row.get("errors")
@@ -143,10 +155,13 @@ class ShellyEndpoint:
         if method == "shelly.getdeviceinfo":
             return info
         if method == "shelly.listmethods":
-            return {"methods": list(METHODS)}
+            return {
+                "methods": [*METHODS, "BluTrv.UpdateFirmware"]
+                if row.get("trv_update_build")
+                else list(METHODS)
+            }
         if method == "blutrv.checkforupdates":
-            # This local surface has no vendor firmware candidate to offer.
-            return {"fw_id": None}
+            return {"fw_id": await self.candidate()}
         if method == "shelly.getconfig":
             return {
                 "sys": {
@@ -184,6 +199,24 @@ class ShellyEndpoint:
                 "cfg_rev": 1,
             }
         if type(params.get("id")) is int and params["id"] == TRV_ID:
+            if (
+                method == "blutrv.updatefirmware"
+                and set(params) == {"id"}
+                and row.get("trv_update_build")
+            ):
+                try:
+                    await self.install(self.ota_event)
+                except (
+                    *DEVICE_ERRORS,
+                    HomeAssistantError,
+                    TypeError,
+                    KeyError,
+                    AttributeError,
+                ):
+                    await self.ota_event("ota_error")
+                    raise
+                await self.ota_event("ota_success")
+                return {}
             if method == "blutrv.getstatus":
                 return self.trv_status(row)
             if method == "blutrv.getremoteconfig":
@@ -252,27 +285,64 @@ class ShellyEndpoint:
                         "dst": frame.get("src"),
                         "id": frame.get("id"),
                     }
-                    try:
-                        reply["result"] = await self.rpc(frame["method"], params)
-                    except NotImplementedError as exc:
-                        reply["error"] = {"code": -32601, "message": str(exc)}
-                    except (
-                        *DEVICE_ERRORS,
-                        HomeAssistantError,
-                        TypeError,
-                        KeyError,
-                        AttributeError,
-                    ):
-                        reply["error"] = {
-                            "code": -32602,
-                            "message": "TRV request unavailable or invalid",
-                        }
-                    await ws.send_json(reply)
+                    if frame["method"].lower() == "blutrv.updatefirmware":
+                        if self.install_task and not self.install_task.done():
+                            reply["error"] = {
+                                "code": -32000,
+                                "message": "A TRV installation is active.",
+                            }
+                            await ws.send_json(reply)
+                        else:
+                            self.install_task = asyncio.create_task(
+                                self.respond(ws, reply, frame["method"], params)
+                            )
+                    else:
+                        await self.respond(ws, reply, frame["method"], params)
                 except (ValueError, ConnectionError):
                     break
         finally:
             self.clients.pop(ws, None)
         return ws
+
+    async def respond(self, ws, reply, method, params):
+        try:
+            reply["result"] = await self.rpc(method, params)
+        except NotImplementedError as exc:
+            reply["error"] = {"code": -32601, "message": str(exc)}
+        except (
+            *DEVICE_ERRORS,
+            HomeAssistantError,
+            TypeError,
+            KeyError,
+            AttributeError,
+        ):
+            reply["error"] = {
+                "code": -32602,
+                "message": "TRV request unavailable or invalid",
+            }
+        if not ws.closed:
+            try:
+                await ws.send_json(reply)
+            except ConnectionError:
+                pass
+
+    async def ota_event(self, event, percent=None):
+        data = {"component": f"bthomedevice:{TRV_ID}", "event": event, "id": TRV_ID}
+        if percent is not None:
+            data.update(msg="Updating", progress_percent=percent)
+        for ws, dst in list(self.clients.items()):
+            if dst and not ws.closed:
+                try:
+                    await ws.send_json(
+                        {
+                            "src": self.hostname,
+                            "dst": dst,
+                            "method": "NotifyEvent",
+                            "params": {"ts": time(), "events": [data]},
+                        }
+                    )
+                except ConnectionError:
+                    pass
 
     async def notify(self, row):
         if not reachable(row):

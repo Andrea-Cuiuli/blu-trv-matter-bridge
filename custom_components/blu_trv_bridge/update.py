@@ -83,6 +83,15 @@ class TrvFirmwareUpdate(CoordinatorEntity, UpdateEntity):
     @property
     def available(self):
         row = self.compatibility.rows.get(self.identity)
+        if (
+            row
+            and self.coordinator.last_update_success
+            and row.get("trv_update_build")
+            and row["trv_update_build"] == self.coordinator.data
+            and row.get("shelly_update_version")
+            == "v" + (firmware_version(self.coordinator.data) or "")
+        ):
+            return False
         return bool(row and row["available"])
 
     @property

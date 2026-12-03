@@ -81,4 +81,12 @@ The parent device's firmware field identifies the S3 application.
 
 Manager 0.6.0 publishes a native Home Assistant update entity on each identified BLU TRV. The model catalogue is fetched once for all enrollments, from Shelly’s public HTTPS repository. Each TRV supplies its own installed version over BLE. Open **Settings → Updates** to see a newer release. A catalogue outage makes the offered version unknown. Normal heating continues locally. [Manager instructions](manager.md#update-firmware)
 
-Shelly BLE Debug handles installation and recovery near the TRV today. The vendor-hosted encrypted application image is accessible. The bridge still needs a verified way to move the selected TRV into its update service, transfer the image and confirm a successful restart. [Downstream firmware investigation and acceptance tests](validation/2026-12-03-trv-firmware-update.md)
+On a bridge with a matching staged image, manager 0.7.0 exposes installation through the stock Shelly integration on the named TRV. The first hardware trial uses local S3 `0.7.0-pilot.1` (Matter build 10). Only this receiver includes the verified vendor application. Build it for personal testing with the official model file and the pinned SDK.
+
+```sh
+python3 tools/prepare_trv_update.py
+./tools/dev.sh idf.py -C firmware -DBLU_TRV_152_PILOT=ON build
+./tools/dev.sh python3 tools/build_ota.py
+```
+
+Install that S3 wrapper once through **Bridge firmware**. After the TRV reconnects, open **Settings → Updates → Shelly**, select the named TRV and review its version. The default S3 build excludes vendor images. Pass `-DBLU_TRV_152_PILOT=OFF` when switching back in a previously configured build directory. Keep pilot wrappers private. Shelly BLE Debug provides a phone recovery path. Automatic image staging for future releases and physical BLE validation are open. [Downstream investigation, recovery and everyday-update acceptance](validation/2026-12-03-trv-firmware-update.md)

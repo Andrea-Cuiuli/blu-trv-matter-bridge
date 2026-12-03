@@ -272,10 +272,23 @@ class BridgePanel extends HTMLElement {
     update.append(button("Check TRV firmware", () => this.run(async () => {
       this.releases.set(r.key,await this.call("releases",r.key));
     },"Shelly firmware catalogue checked.")));
+    const installState = {
+      checking: "Checking the enrolled TRV",
+      handover: "Waiting for the TRV to enter its bootloader",
+      searching: "Connecting to this TRV’s bootloader",
+      transferring: "Transferring firmware: " + r.trv_update_percent + "%",
+      confirming: "Waiting for the restarted TRV to report its build",
+      confirmed: "The TRV confirmed the updated build",
+      failed: "The bridge could not start the transfer",
+      uncertain: "The updated build was not confirmed. Check the TRV and its recovery guide."
+    }[r.trv_update_state];
+    if (installState) update.append(element("p",installState));
     const release = this.releases.get(r.key);
     if (release) update.append(element("p","Shelly’s current TRV build: "+release.build));
     update.append(link("Open Home Assistant updates","/config/updates"),
-      element("p","Install from a phone within Bluetooth range using Shelly BLE Debug. The bridge reads the running build again on its hourly firmware check."),
+      element("p",r.trv_update_build && (!release || release.build === r.trv_update_build)
+        ? (r.shelly_device ? "Open Settings → Updates → Shelly and select this TRV to install an available release." : "Connect this TRV to the Shelly integration to install a supported release from Settings → Updates.")
+        : "Shelly BLE Debug can install the manufacturer’s release from a nearby phone."),
       link("Open Shelly’s update guide and app downloads",vendorUpdate));
   }
   shelly(panel,r) {

@@ -28,7 +28,7 @@ class Diagnostic:
         }
 
 
-def parse_log(response, now):
+def diagnostic_lines(response):
     if not isinstance(response, dict):
         raise TypeError("Expected a Matter diagnostic response object.")
     fields = {str(k): v for k, v in response.items()}
@@ -44,7 +44,11 @@ def parse_log(response, now):
         or not content.endswith(b"\n")
     ):
         raise ValueError("Invalid diagnostic log payload.")
-    lines = content.decode("ascii").splitlines()
+    return content.decode("ascii").splitlines()
+
+
+def parse_log(response, now):
+    lines = diagnostic_lines(response)
     if not 1 <= len(lines) <= 5 or lines[0] != "BLU TRV diagnostics v1":
         raise ValueError("Unrecognized TRV diagnostic log.")
     rows = {}
@@ -73,7 +77,7 @@ def parse_log(response, now):
     return rows
 
 
-def has_calibration(actions, lists, ep):
+def has_action(actions, lists, ep, action_id, name):
     def fields(rows):
         return (
             {str(k): v for k, v in row.items()} for row in rows if isinstance(row, dict)
@@ -83,8 +87,8 @@ def has_calibration(actions, lists, ep):
         isinstance(actions, list)
         and isinstance(lists, list)
         and any(
-            row.get("0") == ep
-            and row.get("1") == "Calibrate TRV"
+            row.get("0") == action_id
+            and row.get("1") == name
             and row.get("3") == ep
             and type(row.get("4")) is int
             and row["4"] & 1
@@ -92,3 +96,7 @@ def has_calibration(actions, lists, ep):
         )
         and any(row.get("0") == ep and row.get("3") == [ep] for row in fields(lists))
     )
+
+
+def has_calibration(actions, lists, ep):
+    return has_action(actions, lists, ep, ep, "Calibrate TRV")

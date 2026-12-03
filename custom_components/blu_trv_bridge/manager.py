@@ -21,6 +21,7 @@ from matter_server.client.exceptions import MatterClientException
 from matter_server.common.errors import MatterError
 from matter_server.common.models import UpdateSource
 
+from . import trv_update
 from .bindings import Sources, read_list, room_target
 from .discovery import (
     PAIR_ACTIONS,
@@ -67,6 +68,8 @@ class Manager:
         self.inventories = {}
         self.discovery_attempted = {}
         self.diagnostics = {}
+        self.installing = set()
+        self.trv_updates = {}
         self.compatibility = None
 
     async def read_trv_release(self):
@@ -232,6 +235,7 @@ class Manager:
             and self.client.connection.connected
             and self.supports_maintenance(node)
         ):
+            self.trv_updates.pop(key, None)
             self.diagnostics.pop(key, None)
             return
         previous = self.diagnostics.get(key)
@@ -256,7 +260,14 @@ class Manager:
             rows = parse_log(result, now)
         except (TypeError, *DEVICE_ERRORS):
             rows = {}
+        updates = {}
+        if self.reported(node, node.node_data.attributes, 0, 40, 9) >= 10:
+            try:
+                updates = await trv_update.receipts(self.client, node)
+            except (TypeError, *DEVICE_ERRORS):
+                pass
         if self.diagnostics.get(key) is pending:
+            self.trv_updates[key] = (node.node_data, updates)
             self.diagnostics[key] = (node.node_data, now + 20, rows)
 
     def supports_maintenance(self, node):
@@ -319,6 +330,12 @@ class Manager:
                     and monotonic() < cached[1] + 5
                     else None
                 )
+                offers = self.trv_updates.get(self.diagnostic_key(n))
+                offer = (
+                    offers[1].get((ep, endpoint_uid(a, ep)))
+                    if offers and offers[0] is n.node_data
+                    else None
+                )
                 updates = []
                 if info["device"]:
                     for entry in er.async_entries_for_device(
@@ -338,6 +355,9 @@ class Manager:
                         identified=bool(endpoint_uid(a, ep)) and ep in n.endpoints,
                         available=state and self.client.connection.connected,
                         maintenance=self.supports_maintenance(n),
+                        trv_update_build=offer[0] if offer else None,
+                        trv_update_state=offer[1].name if offer else None,
+                        trv_update_percent=offer[2] if offer else None,
                         **(
                             diag.readings(monotonic())
                             if diag

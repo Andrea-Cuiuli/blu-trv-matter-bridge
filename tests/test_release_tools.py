@@ -55,6 +55,12 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotEqual(self.run_package().returncode, 0)
         self.assertFalse(self.output.exists())
 
+    def test_local_pilot_wrapper_is_rejected_even_with_notice_review(self):
+        self.ota.write_bytes(b"fixture header 0.7.0-pilot.1")
+        self.review_data["ota_image_sha256"] = sha(self.ota)
+        self.assertIn("cannot be packaged", self.run_package().stderr)
+        self.assertFalse(self.output.exists())
+
     def test_changed_license_is_rejected_without_output(self):
         (self.source / "licenses/vendor.txt").write_text("incorrect license text\n")
         self.assertNotEqual(self.run_package().returncode, 0)

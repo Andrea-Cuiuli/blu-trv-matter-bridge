@@ -7,3 +7,6 @@
 void init_room_rpc();
 void cancel_room_rpc();
 int start_room_rpc(uint16_t connection, std::optional<int> deci_c, bool (*may_write)(), void (*done)(int));
+
+// Read the identity fields needed for the vendor application update preflight.
+int start_update_info_rpc(uint16_t connection, bool (*secure)(), void (*done)(int));

@@ -15,6 +15,8 @@ class TrvLogs final : public DiagnosticLogsProviderDelegate {
     size_t size = 0, offset = 0;
     LogSessionHandle handle = kInvalidLogSessionHandle;
     size_t capture(IntentEnum intent, Buffer &out) {
+        if (intent == IntentEnum::kNetworkDiag)
+            return format_trv_update_log(out.data(), out.size());
         return intent == IntentEnum::kEndUserSupport ? format_trv_diagnostics(out.data(), out.size()) : 0;
     }
 

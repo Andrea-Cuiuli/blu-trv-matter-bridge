@@ -8,6 +8,7 @@
 #include "room_source.h"
 #include "trv_binding_store.h"
 #include "trv_room_rpc.h"
+#include "trv_update.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -56,12 +57,13 @@ enum class Operation {
     button_heat,
     calibrate,
     mode_heat,
-    mode_valve
+    mode_valve,
+    update
 };
 const char *operations[] = {"probe",           "enroll",    "reconnect",    "valve_only",
                             "repair",          "position",  "set_position", "matter_position",
                             "matter_setpoint", "room",      "button_valve", "button_heat",
-                            "calibrate",       "mode_heat", "mode_valve"};
+                            "calibrate",       "mode_heat", "mode_valve",   "update"};
 bool writes_position(Operation op) {
     return op == Operation::set_position || op == Operation::matter_position;
 }
@@ -168,6 +170,11 @@ void phase(Phase value) {
     portEXIT_CRITICAL(&snapshot_lock);
 }
 void finish(int result) {
+    if (operation == Operation::update) {
+        cancel_room_rpc();
+        trv_update::operation_finished(selected_slot, requested_identity, result != 0);
+        firmware_schedule[selected_slot] = {};
+    }
     if (operation == Operation::calibrate)
         finish_calibration_request(selected_slot, requested_identity, snapshot.submitted,
                                    snapshot.acknowledged);
@@ -395,7 +402,8 @@ void finish_sensor_read(int rc, std::optional<bridge::TrvSensorSample> sample = 
     const auto &id = bindings.slots[selected_slot].identity;
     const uint64_t now = esp_timer_get_time() / 1000;
     auto &schedule = firmware_schedule[selected_slot];
-    if (operation != Operation::reconnect && schedule.identity == id && now < schedule.next_ms) {
+    if (operation != Operation::reconnect && schedule.identity == id && now < schedule.next_ms &&
+        trv_update::status(selected_slot, id).state != trv_update::State::confirming) {
         disconnect(0);
         return;
     }
@@ -563,7 +571,7 @@ void reads_complete() {
     const bool poll = operation == Operation::position;
     if (!snapshot.values[position_field] || (!poll && successes < first_limit) || !secure_peer() ||
         ((poll || writes_position(operation) || operation == Operation::matter_setpoint ||
-          (operation == Operation::room || maintenance(operation))) &&
+          (operation == Operation::room || maintenance(operation) || operation == Operation::update)) &&
          bindings.slots[selected_slot].state != bridge::EnrollmentState::verified)) {
         disconnect(BLE_HS_EAUTHEN);
         return;
@@ -584,6 +592,22 @@ void reads_complete() {
                            {uint64_t(esp_timer_get_time() / 1000),
                             snapshot.values[size_t(bridge::TrvReadField::calibration)],
                             snapshot.values[size_t(bridge::TrvReadField::errors)]});
+    }
+    if (operation == Operation::update) {
+        const auto errors = snapshot.values[size_t(bridge::TrvReadField::errors)];
+        if (!errors || *errors || bindings.slots[selected_slot].identity != requested_identity) {
+            disconnect(BLE_HS_EINVAL);
+            return;
+        }
+        auto checked = [](int rc) {
+            if (rc)
+                disconnect(rc);
+            else
+                trv_update::start_normal(connection, secure_peer, disconnect);
+        };
+        if (int rc = start_update_info_rpc(connection, secure_peer, checked))
+            disconnect(rc);
+        return;
     }
     if (maintenance(operation)) {
         const auto now = uint64_t(esp_timer_get_time() / 1000);
@@ -819,6 +843,12 @@ int gap_event(ble_gap_event *event, void *) {
         }
         break;
     case BLE_GAP_EVENT_DISCONNECT:
+        if (operation == Operation::update && !stopping) {
+            connection = BLE_HS_CONN_HANDLE_NONE;
+            ble_npl_callout_stop(&timeout);
+            if (trv_update::handover_disconnected(finish))
+                break;
+        }
         finish(stopping ? final_result : BLE_HS_ENOTCONN);
         break;
     case BLE_GAP_EVENT_PASSKEY_ACTION:
@@ -878,7 +908,7 @@ void start_probe(ble_npl_event *) {
             return;
         }
         if ((operation == Operation::matter_position || operation == Operation::matter_setpoint ||
-             (operation == Operation::room || maintenance(operation))) &&
+             (operation == Operation::room || maintenance(operation) || operation == Operation::update)) &&
             binding.identity != requested_identity) {
             finish(BLE_HS_ENOENT);
             return;
@@ -934,7 +964,8 @@ void start_probe(ble_npl_event *) {
             if (binding.state == bridge::EnrollmentState::empty ||
                 ((operation == Operation::valve_only || operation == Operation::position ||
                   writes_position(operation) || operation == Operation::matter_setpoint ||
-                  (operation == Operation::room || maintenance(operation))) &&
+                  (operation == Operation::room || maintenance(operation) ||
+                   operation == Operation::update)) &&
                  binding.state != bridge::EnrollmentState::verified)) {
                 finish(BLE_HS_ENOENT);
                 return;
@@ -1099,6 +1130,10 @@ CommandAdmission queue_operation(Operation selected_operation, size_t slot, cons
     bool expected = false;
     if (!active.compare_exchange_strong(expected, true))
         return CommandAdmission::ble_busy;
+    if (selected_operation == Operation::update && !trv_update::preparing(slot, identity)) {
+        active.store(false);
+        return CommandAdmission::invalid;
+    }
     maintenance_deadline = uint64_t(esp_timer_get_time() / 1000) + 15000;
     peer = target;
     operation = selected_operation;
@@ -1276,6 +1311,10 @@ bool queue_trv_maintenance(size_t slot, const bridge::EnrollmentId &id, TrvMaint
                                                      : Operation::mode_valve;
     return slot < bridge::Enrollment::capacity &&
            queue_operation(op, slot, {}, {}, id) == CommandAdmission::accepted;
+}
+bool queue_trv_firmware_update(size_t slot, const bridge::EnrollmentId &id) {
+    return slot < bridge::Enrollment::capacity &&
+           queue_operation(Operation::update, slot, {}, {}, id) == CommandAdmission::accepted;
 }
 bool queue_position_read(size_t slot) {
     return slot < bridge::Enrollment::capacity &&

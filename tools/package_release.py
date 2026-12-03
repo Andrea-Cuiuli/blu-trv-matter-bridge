@@ -23,6 +23,10 @@ if (review.get("inventory_sha256") != sha(inventory_path) or
         review.get("ota_image_sha256") != sha(ota) or review.get("ota_metadata_verified") is not True):
     raise SystemExit("Review must bind this inventory and OTA image, identify reviewer, and confirm notices/metadata")
 app = Path(report["application"]["path"])
+with ota.open("rb") as wrapped:
+    ota_prefix = wrapped.read(1024)
+if b"-pilot." in app.read_bytes()[48:80] or b"-pilot." in ota_prefix:
+    raise SystemExit("Local TRV pilot applications contain vendor firmware and cannot be packaged")
 if sha(app) != report["application"]["sha256"]:
     raise SystemExit("Application changed after inventory collection")
 if not ota.is_file() or ota.suffix != ".ota":

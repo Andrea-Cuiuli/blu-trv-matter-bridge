@@ -33,3 +33,6 @@ void finish_calibration_request(size_t slot, const bridge::EnrollmentId &id, boo
                                 bool acknowledged);
 bool waiting_for_calibration(size_t slot);
 void calibration_queued(size_t slot, const bridge::EnrollmentId &id);
+bool trv_update_capable(size_t slot);
+bool request_trv_update(size_t slot);
+size_t format_trv_update_log(char *out, size_t size);

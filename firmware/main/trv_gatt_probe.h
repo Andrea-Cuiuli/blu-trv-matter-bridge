@@ -15,3 +15,4 @@ void register_trv_gatt_probe();
 bool trv_gatt_probe_active();
 #include <nimble/ble.h>
 bool enroll_pairing_peer(const ble_addr_t &target, bool regulated);
+bool queue_trv_firmware_update(size_t slot, const bridge::EnrollmentId &id);

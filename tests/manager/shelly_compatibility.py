@@ -106,6 +106,10 @@ async def test():
         now = datetime.now(UTC)
         node = MatterNode(MatterNodeData(29, now, now, 1, True, True, attrs))
         maintenance = []
+        ota_state = 0
+        ota_attempts = []
+        target_build = "20261118-081429/v1.5.2@1cf4e423"
+        ota_target = target_build
         diagnostic_errors = 0
         calibration = [{"0": 11, "1": "Calibrate TRV", "3": 11, "4": 1}]
 
@@ -114,6 +118,16 @@ async def test():
             return {p: values[p] for p in paths if p in values}
 
         async def command(_node_id, ep, request):
+            nonlocal ota_state
+            if ep == 1 and request.actionID == 0x800B:
+                ota_attempts.append(request.actionID)
+                ota_state = 4
+                return None
+            if ep == 0 and int(request.intent) == 1:
+                return {
+                    "status": 0,
+                    "logContent": f"BLU TRV OTA v1 {ota_target} {'ab' * 32}\n11 {uid} {ota_state} 50\n".encode(),
+                }
             if ep == 0:
                 return {
                     "status": 0,
@@ -200,6 +214,10 @@ async def test():
                     "custom_components.blu_trv_bridge.manager.read_catalogue",
                     new_callable=AsyncMock,
                 ) as fetch_catalogue,
+                patch(
+                    "custom_components.blu_trv_bridge.trv_update.verify_model_image",
+                    new_callable=AsyncMock,
+                ) as image_check,
             ):
                 target_build = "20261118-081429/v1.5.2@1cf4e423"
                 fetch_catalogue.return_value = target_build
@@ -557,6 +575,81 @@ async def test():
                 )
                 assert compatibility.ports[identity] == port
                 assert len(hass.config_entries.async_entries("shelly")) == 2
+
+                # Upgrade the receiver while keeping the stock Shelly entry and renamed device.
+                node.update_attribute("0/40/9", 10)
+                calibration.append(
+                    {"0": 0x800B, "1": "Install TRV 1.5.2", "3": 11, "4": 1}
+                )
+                manager = hass.data[DOMAIN]
+                manager.diagnostics.clear()
+                await compatibility.refresh()
+
+                assert compatibility.rows[identity]["trv_update_build"] == target_build
+
+                def stock_update():
+                    return next(
+                        (
+                            e.entity_id
+                            for e in er.async_entries_for_device(
+                                entries, climate.device_id
+                            )
+                            if e.platform == "shelly"
+                            and e.domain == "update"
+                            and hass.states.is_state(e.entity_id, "on")
+                        ),
+                        None,
+                    )
+
+                await until(stock_update, timeout=85)
+                stock = stock_update()
+                assert hass.states.get(stock).attributes["supported_features"] & 1
+                assert hass.states.get(stock).attributes["latest_version"] == "v1.5.2"
+                await compatibility.refresh()
+                assert hass.states.is_state(update, "unavailable")
+                assert hass.states.is_state(other_update, "on")
+                # The catalogue changed after the offer. Reject before touching the board.
+                fetch_catalogue.return_value = "20261203-090000/v1.5.3@12345678"
+                from homeassistant.exceptions import HomeAssistantError
+
+                try:
+                    await hass.services.async_call(
+                        "update", "install", {"entity_id": stock}, blocking=True
+                    )
+                except HomeAssistantError:
+                    pass
+                else:
+                    raise AssertionError("Mismatched offer was accepted")
+                assert not ota_attempts
+                fetch_catalogue.return_value = target_build
+                task = asyncio.create_task(
+                    hass.services.async_call(
+                        "update", "install", {"entity_id": stock}, blocking=True
+                    )
+                )
+                await until(
+                    lambda: (
+                        hass.states.get(stock).attributes.get("update_percentage") == 75
+                    )
+                )
+                assert (
+                    hass.states.get(stock).attributes["installed_version"] == "v1.5.0"
+                )
+                ota_state = 6
+                attrs["11/57/10"] = target_build
+                node.update_attribute("11/57/10", target_build)
+                await compatibility.refresh()
+                await task
+                await until(lambda: hass.states.is_state(stock, "off"))
+                assert ota_attempts == [0x800B]
+                image_check.assert_awaited_once()
+                assert (
+                    hass.states.get(stock).attributes["installed_version"] == "v1.5.2"
+                )
+                assert hass.states.is_state(other_update, "on")
+                print(
+                    "Stock Shelly update entity on renamed TRV: install, progress, build readback, mismatched catalogue and second enrollment passed."
+                )
                 print(
                     "Stock HA Shelly config flow, real RPC transport, Shelly climate and number, BT 2.0.0 adapter selection and 20%/Close, confirmed feedback, unavailable state and persistent identity passed."
                 )

@@ -39,6 +39,16 @@ bool request_window(bool mode) {
     return true;
 }
 
+bool install_action(size_t slot) {
+    if (!trv_update_capable(slot))
+        return false;
+    const auto id = physical_endpoint(slot) | 0x8000;
+    for (size_t i = 0; i < bridge::Enrollment::capacity; ++i)
+        if (physical_endpoint(i) == id)
+            return false;
+    return true;
+}
+
 class EnrollmentActions final : public DefaultServerCluster {
   public:
     EnrollmentActions() : DefaultServerCluster({aggregator_ep, Act::Id}) {}
@@ -100,6 +110,11 @@ class EnrollmentActions final : public DefaultServerCluster {
                     action.supportedCommands.Set(Act::CommandBits::kInstantAction);
                     action.state = Act::ActionStateEnum::kInactive;
                     ReturnErrorOnFailure(encoder.Encode(action));
+                    if (n >= 2 && install_action(n - 2)) {
+                        action.actionID = id | 0x8000;
+                        action.name = CharSpan::fromCharString("Install TRV 1.5.2");
+                        ReturnErrorOnFailure(encoder.Encode(action));
+                    }
                 }
                 return CHIP_NO_ERROR;
             });
@@ -127,6 +142,9 @@ class EnrollmentActions final : public DefaultServerCluster {
             for (size_t slot = 0; slot < bridge::Enrollment::capacity; ++slot)
                 if (args.actionID != kInvalidEndpointId && args.actionID == physical_endpoint(slot))
                     return request_trv_calibration(args.actionID) ? Status::Success : Status::InvalidInState;
+            for (size_t slot = 0; slot < bridge::Enrollment::capacity; ++slot)
+                if (install_action(slot) && args.actionID == (physical_endpoint(slot) | 0x8000))
+                    return request_trv_update(slot) ? Status::Success : Status::InvalidInState;
             return Status::NotFound;
         }
         return request_window(args.actionID == regulated) ? Status::Success : Status::Busy;

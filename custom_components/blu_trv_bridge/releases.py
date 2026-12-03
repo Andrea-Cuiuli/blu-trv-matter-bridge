@@ -2,6 +2,7 @@
 """Stable firmware catalogue used by the stock gateway for the BLU TRV."""
 
 import asyncio
+import hashlib
 import re
 
 CATALOGUE = "https://repo.shelly.cloud/firmware/BLE_DEVICES/SBTR-001AEU.txt"
@@ -31,3 +32,33 @@ async def read_catalogue(session):
         if response.status != 200 or not firmware_version(build):
             raise ValueError("Shelly returned an unrecognized TRV firmware build.")
         return build
+
+
+async def verify_model_image(session, build, expected_sha256):
+    """Match the bridge's staged image against the model file Shelly serves at install time."""
+    if not firmware_version(build) or not re.fullmatch(
+        r"[a-f0-9]{64}", expected_sha256
+    ):
+        raise ValueError("Invalid TRV firmware identity.")
+    digest = hashlib.sha256()
+    size = 0
+    async with (
+        asyncio.timeout(30),
+        session.get(
+            CATALOGUE.removesuffix(".txt") + ".gbl", allow_redirects=False
+        ) as response,
+    ):
+        response.raise_for_status()
+        if response.status != 200:
+            raise ValueError("Shelly did not return the model firmware.")
+        async for part in response.content.iter_chunked(16384):
+            size += len(part)
+            if size > 4 * 1024 * 1024:
+                raise ValueError("The vendor image exceeds the supported size.")
+            digest.update(part)
+    if (
+        not size
+        or digest.hexdigest() != expected_sha256
+        or await read_catalogue(session) != build
+    ):
+        raise ValueError("The vendor firmware changed. Check for an update again.")
