@@ -4,6 +4,7 @@ import unittest
 from copy import deepcopy
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from unittest.mock import MagicMock
 
 spec = spec_from_file_location(
     "bindings",
@@ -143,18 +144,60 @@ class BindingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.owned, [[BRIDGE, 7, 1]])
 
 
-class ReleaseTests(unittest.TestCase):
-    def test_mixed_device_changelog(self):
+class ReleaseTests(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
         release_spec = spec_from_file_location(
             "releases", Path(m.__file__).with_name("releases.py")
         )
-        releases = module_from_spec(release_spec)
-        release_spec.loader.exec_module(releases)
-        html = "<h2>[2.0.0] today</h2><li>Remote: change</li><h2>[1.5.0]</h2><li><a>TRV</a> change</li>"
+        cls.releases = module_from_spec(release_spec)
+        release_spec.loader.exec_module(cls.releases)
+
+    def test_stable_trv_build(self):
         self.assertEqual(
-            releases.published_release(html, "date/v1.4.1@abcd"),
-            {"published": "1.5.0", "newer": True},
+            self.releases.firmware_version("20261118-081429/v1.5.2@1cf4e423"), "1.5.2"
         )
-        self.assertIsNone(releases.published_release(html, None)["newer"])
-        with self.assertRaises(ValueError):
-            releases.published_release("<h2>[3.0.0]</h2><li>Other</li>", "1.0.0")
+        for invalid in (
+            None,
+            "1.5.2",
+            "<html>error</html>",
+            "20261118-081429/v1.5.2-rc.1@1cf4e423",
+            "20261118-081429/v1.5.2@1cf4e423 extra",
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(self.releases.firmware_version(invalid))
+
+    async def test_fixed_catalogue_and_invalid_responses(self):
+        build = b"20261118-081429/v1.5.2@1cf4e423"
+
+        async def fetch(status, chunks):
+            async def parts(_size):
+                for chunk in chunks:
+                    yield chunk
+
+            session = MagicMock()
+            response = MagicMock(status=status)
+            response.content.iter_chunked.side_effect = parts
+            session.get.return_value.__aenter__.return_value = response
+            try:
+                return await self.releases.read_catalogue(session)
+            finally:
+                session.get.assert_called_once_with(
+                    self.releases.CATALOGUE, allow_redirects=False
+                )
+
+        self.assertEqual(
+            await fetch(200, [build[:12], build[12:], b"\r\n"]), build.decode()
+        )
+        for status, chunks in [
+            (302, [build]),
+            (206, [build]),
+            (200, []),
+            (200, [b"\xff"]),
+            (200, [build, b"\n" * 100]),
+        ]:
+            with (
+                self.subTest(status=status, chunks=chunks),
+                self.assertRaises(ValueError),
+            ):
+                await fetch(status, chunks)

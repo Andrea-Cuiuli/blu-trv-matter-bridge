@@ -49,6 +49,7 @@ with sync_playwright() as playwright:
         if(action==='snapshot') return structuredClone(data);
         if(action==='source') return source;
         if(action==='assign') {source=args.sensor?[args.sensor]:[];return {targets:source,cleanup_pending:false};}
+        if(action==='releases') return {build:'20261118-081429/v1.5.2@1cf4e423',published:'1.5.2'};
         if(action==='name') Object.assign(r,{name:args.name,area:args.area});
         if(action==='shelly_connect') Object.assign(r,{shelly_port:30200,shelly_device:"stock-shelly-device"});
         if(action==='shelly_disconnect') Object.assign(r,{shelly_port:null,shelly_device:null});
@@ -94,6 +95,14 @@ with sync_playwright() as playwright:
     ).to_have_attribute("href", "/config/devices/device/trv-id")
     expect(page.get_by_text("-64 dBm", exact=True)).to_be_visible()
     expect(page.get_by_text("Calibrated", exact=True)).to_be_visible()
+    page.locator("summary").filter(has_text="TRV firmware").click()
+    page.get_by_role("button", name="Check TRV firmware").click()
+    expect(page.get_by_text("Shelly’s current TRV build", exact=False)).to_contain_text(
+        "20261118-081429/v1.5.2@1cf4e423"
+    )
+    expect(
+        page.get_by_role("link", name="Open Home Assistant updates")
+    ).to_have_attribute("href", "/config/updates")
     page.get_by_text("TRV maintenance", exact=True).click()
     trigger = page.get_by_role("button", name="Calibrate TRV", exact=True)
     page.once("dialog", lambda dialog: dialog.dismiss())

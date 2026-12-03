@@ -103,7 +103,7 @@ async def async_setup(hass, config):
 
 
 async def async_setup_entry(hass, entry):
-    manager = Manager(hass)
+    manager = Manager(hass, entry)
     await manager.load()
     hass.data[DOMAIN] = manager
     manager.compatibility = Compatibility(manager)
@@ -115,7 +115,9 @@ async def async_setup_entry(hass, entry):
     entry.async_on_unload(
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, shutdown)
     )
-    await hass.config_entries.async_forward_entry_setups(entry, [Platform.NUMBER])
+    await hass.config_entries.async_forward_entry_setups(
+        entry, [Platform.NUMBER, Platform.UPDATE]
+    )
     entry.async_on_unload(
         async_track_time_interval(hass, manager.retry_cleanup, timedelta(minutes=10))
     )
@@ -135,7 +137,9 @@ async def async_setup_entry(hass, entry):
 
 
 async def async_unload_entry(hass, entry):
-    if not await hass.config_entries.async_unload_platforms(entry, [Platform.NUMBER]):
+    if not await hass.config_entries.async_unload_platforms(
+        entry, [Platform.NUMBER, Platform.UPDATE]
+    ):
         return False
     await hass.data[DOMAIN].compatibility.stop()
     frontend.async_remove_panel(hass, ROUTE)

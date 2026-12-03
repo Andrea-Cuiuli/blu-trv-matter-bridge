@@ -2,7 +2,9 @@
 """Home Assistant registry and Matter controller operations for this bridge."""
 
 import asyncio
+import logging
 from contextlib import suppress
+from datetime import timedelta
 from time import monotonic
 
 from aiohttp import ClientError
@@ -14,6 +16,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from matter_server.client.exceptions import MatterClientException
 from matter_server.common.errors import MatterError
 from matter_server.common.models import UpdateSource
@@ -28,7 +31,7 @@ from .discovery import (
     read_inventory,
 )
 from .maintenance import has_calibration, parse_log
-from .releases import CHANGELOG, published_release
+from .releases import firmware_version, read_catalogue
 
 DOMAIN = "blu_trv_bridge"
 DEVICE_ERRORS = (
@@ -46,8 +49,17 @@ def scale(value, denominator):
 
 
 class Manager:
-    def __init__(self, hass):
+    def __init__(self, hass, entry):
         self.hass = hass
+        self.trv_catalogue = DataUpdateCoordinator(
+            hass,
+            logging.getLogger(__name__),
+            config_entry=entry,
+            name="Shelly BLU TRV firmware catalogue",
+            update_interval=timedelta(hours=12),
+            update_method=self.read_trv_release,
+            always_update=False,
+        )
         self.lock = asyncio.Lock()
         self.store = Store(hass, 1, DOMAIN)
         self.ledger = {}
@@ -56,6 +68,14 @@ class Manager:
         self.discovery_attempted = {}
         self.diagnostics = {}
         self.compatibility = None
+
+    async def read_trv_release(self):
+        try:
+            return await read_catalogue(async_get_clientsession(self.hass))
+        except (ValueError, ClientError, TimeoutError) as exc:
+            raise UpdateFailed(
+                "Could not read the Shelly TRV firmware catalogue."
+            ) from exc
 
     async def load(self):
         self.ledger = await self.store.async_load() or {}
@@ -155,7 +175,9 @@ class Manager:
             type(values.get(path)) is not int or not 0 <= values[path] <= maximum
             for path, maximum in zip(paths, (0xFFFF, 0xFFFF, 0xFFFFFFFF), strict=True)
         ):
-            raise ValueError("Could not read the S3 vendor, product and running build from the bridge.")
+            raise ValueError(
+                "Could not read the S3 vendor, product and running build from the bridge."
+            )
         return values[paths[0]], values[paths[1]], values[paths[2]]
 
     async def import_image(self, node, image):
@@ -400,22 +422,14 @@ class Manager:
         if action == "shelly_disconnect":
             return await self.compatibility.disconnect(key)
         if action == "releases":
-            node, ep = self.trv(key)
-            async with (
-                asyncio.timeout(12),
-                async_get_clientsession(self.hass).get(CHANGELOG) as response,
-            ):
-                response.raise_for_status()
-                content = bytearray()
-                async for chunk in response.content.iter_chunked(32768):
-                    content.extend(chunk)
-                    if len(content) > 1024 * 1024:
-                        raise ValueError(
-                            "Shelly release notes exceeded the download limit."
-                        )
-                return published_release(
-                    content.decode(), node.node_data.attributes.get(f"{ep}/57/10")
-                )
+            self.trv(key)
+            await self.trv_catalogue.async_refresh()
+            if not self.trv_catalogue.last_update_success:
+                raise ValueError("Could not read the Shelly TRV firmware catalogue.")
+            return {
+                "published": firmware_version(self.trv_catalogue.data),
+                "build": self.trv_catalogue.data,
+            }
         async with self.lock:
             if action == "interview":
                 n = self.bridge(key)

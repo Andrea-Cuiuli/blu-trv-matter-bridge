@@ -269,13 +269,13 @@ class BridgePanel extends HTMLElement {
     this.sensor(panel,r);
     this.shelly(panel,r);
     const update = this.details(panel,"TRV firmware",r.key+"/update");
-    update.append(button("Check Shelly release notes", () => this.run(async () => {
+    update.append(button("Check TRV firmware", () => this.run(async () => {
       this.releases.set(r.key,await this.call("releases",r.key));
-    },"Shelly release notes checked.")));
+    },"Shelly firmware catalogue checked.")));
     const release = this.releases.get(r.key);
-    if (release) update.append(element("p","Latest TRV entry in the technical changelog: "+release.published+
-      (release.newer === true ? " · Newer than installed" : release.newer === false ? " · No newer TRV entry in this changelog" : " · Installed version unknown")));
-    update.append(element("p","Check available versions and install from a phone within Bluetooth range using Shelly BLE Debug. The app shows transfer progress. The bridge reads the running build again on its hourly firmware check."),
+    if (release) update.append(element("p","Shelly’s current TRV build: "+release.build));
+    update.append(link("Open Home Assistant updates","/config/updates"),
+      element("p","Install from a phone within Bluetooth range using Shelly BLE Debug. The bridge reads the running build again on its hourly firmware check."),
       link("Open Shelly’s update guide and app downloads",vendorUpdate));
   }
   shelly(panel,r) {

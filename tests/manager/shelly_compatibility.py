@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from aiohttp import ClientSession
 from custom_components.better_thermostat.config_flow import (
@@ -94,6 +94,7 @@ async def test():
                     f"{ep}/29/1": [29, 57, 129, 513],
                     f"{ep}/57/18": enrollment,
                     f"{ep}/57/17": True,
+                    f"{ep}/57/10": "20260728-102342/v1.5.0@aa8644cc",
                     f"{ep}/129/6": opening,
                     f"{ep}/513/28": 0,
                     f"{ep}/513/18": 2000,
@@ -163,10 +164,18 @@ async def test():
         for service in ("set_valve_position", "close_valve"):
             hass.services.async_register("valve", service, write)
         try:
-            with patch(
-                "custom_components.blu_trv_bridge.manager.get_matter",
-                return_value=NS(matter_client=client),
+            with (
+                patch(
+                    "custom_components.blu_trv_bridge.manager.get_matter",
+                    return_value=NS(matter_client=client),
+                ),
+                patch(
+                    "custom_components.blu_trv_bridge.manager.read_catalogue",
+                    new_callable=AsyncMock,
+                ) as fetch_catalogue,
             ):
+                target_build = "20261118-081429/v1.5.2@1cf4e423"
+                fetch_catalogue.return_value = target_build
                 await compatibility.refresh()
 
                 def alias_entry():
@@ -186,6 +195,38 @@ async def test():
                 )
                 alias = alias_entry()
                 assert alias.device_id == device.id
+                updates = [
+                    e
+                    for e in er.async_entries_for_config_entry(
+                        entries, manager_entry.entry_id
+                    )
+                    if e.domain == "update"
+                ]
+                assert len(updates) == 2
+                update = next(e.entity_id for e in updates if e.device_id == device.id)
+                other_update = next(
+                    e.entity_id for e in updates if e.device_id != device.id
+                )
+                await until(lambda: hass.states.is_state(update, "on"))
+                status = hass.states.get(update).attributes
+                assert (status["installed_version"], status["latest_version"]) == (
+                    "1.5.0",
+                    "1.5.2",
+                )
+                assert not status["supported_features"] & 1
+                fetch_catalogue.assert_awaited_once()
+                node.update_attribute("11/57/10", target_build)
+                await compatibility.refresh()
+                await until(lambda: hass.states.is_state(update, "off"))
+                assert hass.states.is_state(other_update, "on")
+                fetch_catalogue.side_effect = ValueError("invalid catalogue")
+                await manager.trv_catalogue.async_refresh()
+                assert hass.states.is_state(update, "unknown")
+                fetch_catalogue.side_effect = None
+                receipt = await manager.command("releases", trv_key, {})
+                assert receipt["build"] == target_build and hass.states.is_state(
+                    other_update, "on"
+                )
                 assert float(hass.states.get(alias.entity_id).state) == 19
                 await hass.services.async_call(
                     "number",
