@@ -8,7 +8,7 @@ feasibility has passed. Keep a spare TRV and vendor recovery option available.
 | --- | --- | --- |
 | 0: Before hardware | English foundation, pinned toolchain, host tests, cross-build, full matrix | Reproducible checks, explicit mapping blockers and dependency inventory |
 | 1: Transport | Commission simulator into existing Thread; Wi-Fi disabled; FTD and post-commission BLE | Matter access over Thread, resolved config, observed eligibility/roles, BLE scan/connection; forwarding when elected router |
-| 2: Compatibility | Four climates/valves/batteries; grouping/conformance; BT contribution; automation migration; S3 OTA | Descriptor tree, HA entities, requested/reported behavior, 9.3.0 import/install/rollback report |
+| 2: Compatibility | Four climates/valves/batteries; grouping/conformance; stock BT through Shelly compatibility; automation migration; S3 OTA | Descriptor tree, HA entities, requested/reported behavior, 9.3.0 import/install/rollback report |
 | 3: One real TRV | Bond/read/write/reconnect, manual changes, direct mode, maintenance | Original gateway off; reboot-retained bond/identity; confirmed position; every required function tested |
 | 4: Four TRVs | Concurrent commands, absent valve, stale telemetry, interference, resets and interrupted updates | Independent recovery and no obsolete replay; memory/latency/error measurements |
 | 5: Pilot | Four-valve installation for at least 14 consecutive days, then second gateway/seven valves | No manual recovery, recorded metrics and two unique bridges on the same Thread network |
@@ -39,3 +39,11 @@ another node's traffic. Child/REED operation must retain Matter and BLE function
 Review local TRV behavior without gateway/HA, including external sensor fallback,
 frost/window modes and schedules; no safety behavior is inferred from simulator output.
 Use the [report template](report-template.md) and attach only sanitized evidence.
+
+## Next field check after build 16
+
+During a normal heating cycle, capture the installed zone automation trace for the enrolled TRV. Compare its reported opening and closure with the relay output and lease timer, accounting for demand from other rooms. The local automation tests already cover both zones. [Zone automation evidence](results.md#zone-automation-compatibility)
+
+For the next hardware test, choose one more existing TRV and a maintenance window for that room. Keep the vendor gateway serving its other rooms. Record the selected TRV's firmware, HA entity references, regulation mode, setpoint and opening before switching its control. Use **Add a TRV → Valve only** in the [HA manager](../manager.md#add-a-trv). Confirm that the second enrollment has its own identity and that both rooms receive the correct feedback while issuing overlapping commands. Check recovery of one unavailable TRV while the other continues to respond. Keep boiler leases and temperature locks active.
+
+If the second TRV already has a genuine vendor update available, its normal **Settings → Updates → Shelly** installation can exercise the entire runtime-staging path on an eligible device. Observe the first TRV during that transfer. A later real vendor release and interrupted downstream recovery remain separate checks. [Firmware validation](2026-12-03-trv-firmware-update.md#acceptance-for-everyday-updates)

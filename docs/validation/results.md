@@ -370,8 +370,10 @@ device-type conformance and a full review of HA composition/grouping
 remain open. The single-TRV tests above record BLE command durations,
 position feedback and setpoint readback. Four-TRV latency and concurrency,
 RF coexistence under Thread traffic, multi-TRV persistence through OTA,
-maintenance parity, TRV updates and the
-14-day pilot still require validation.
+downstream BLE update recovery and the 14-day pilot still require validation.
+One physical TRV completed a [vendor firmware update](2026-12-03-trv-firmware-update.md#first-installation-from-ha).
+The installed bridge has since reported the current vendor image ready and
+the operator has confirmed [sensor recovery on build 16](#trv-152-temperature-and-battery).
 The [capability matrix](../matter-mapping.md) identifies unresolved standard mappings.
 
 Binary-library redistribution review remains incomplete. Current SDK source patches
@@ -419,3 +421,5 @@ On the installed bridge the operator subsequently saw **TRV firmware staging →
 Three successive BLE advertisements from the enrolled TRV contained a 20.0 °C target, 17.3 °C measured temperature, 37% battery and a four-byte BTHome raw object. An independent read of the TRV’s Sample BTHome Data characteristic returned the same four-byte raw object and 17.3 °C with a later 36% battery reading. Build 15 required this object's payload to be exactly one byte. Replaying a captured frame in the host suite reproduced the rejected sample.
 
 Build 16 consumes the raw object's declared length after checking that the full payload is present. Regression tests cover the captured frame, the earlier one-byte form, truncated objects and a following external-temperature reading. The BLE poll still uses the enrolled peer's bonded GATT sample and its packet freshness checks. [BTHome raw object format](https://bthome.io/format/#text-and-raw-sensors) · [Earlier physical sensor readings](2026-11-27-physical-sensors.md)
+
+After installing S3 0.9.1 (build 16), the operator confirmed that **TRV temperature**, **Battery**, **Regulator sensor** and **Regulator reading** all appeared again in Home Assistant on the enrolled 1.5.2 TRV. The operator confirmed presence only. The numeric values above came from the earlier direct BLE observations.
