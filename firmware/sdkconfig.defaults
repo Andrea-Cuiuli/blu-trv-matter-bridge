@@ -55,5 +55,8 @@ CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_USE_CAPS_ALLOC=y
 CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+# OpenThread's built-in message pool lives inside the instance in internal BSS.
+# Preserve Bluetooth and OTA heap headroom when PSRAM changes the SDK default.
+CONFIG_OPENTHREAD_NUM_MESSAGE_BUFFERS=65
 CONFIG_OPENTHREAD_DNS64_CLIENT=y
 CONFIG_MBEDTLS_HAVE_TIME_DATE=y

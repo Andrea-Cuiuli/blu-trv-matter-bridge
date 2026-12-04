@@ -22,6 +22,8 @@ for name in ["ENABLE_WIFI_STATION", "ENABLE_WIFI_AP", "OPENTHREAD_BORDER_ROUTER"
         raise SystemExit(f"Forbidden setting enabled: {name}")
 if config.get("BT_NIMBLE_MAX_BONDS") != 8:
     raise SystemExit("Expected eight local bond slots for four TRVs plus BLE commissioning headroom")
+if config.get("OPENTHREAD_NUM_MESSAGE_BUFFERS") != 65:
+    raise SystemExit("Expected 65 Thread message buffers to preserve internal RAM for BLE and OTA")
 if config.get("ESP_MATTER_MAX_DYNAMIC_ENDPOINT_COUNT") != 14:
     raise SystemExit("Expected space for root, aggregator, eight simulator endpoints and four physical valves")
 args = Path("firmware/build/esp-idf/chip/args.gn").read_text()

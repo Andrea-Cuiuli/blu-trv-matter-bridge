@@ -28,6 +28,8 @@ between two progress readings gives an estimate for that installation.
 
 If an installation request leaves the parent at **Idle** on its previous build, open **Bridge firmware → Read S3 update status** in manager v0.8.2 or later. This reads the running build and update state directly from the online S3. With Matter Server schema 14, the panel also lists up to twelve retained OTA events, newest first. A **Download error** can include the target build, byte count and platform error code. Record the event sequence before retrying or restarting the bridge. Events may come from earlier attempts and can expire. The **Last install requested** label records Matter Server accepting the request. The **TRV firmware staging** row describes the separate download of a vendor image for a TRV.
 
+From S3 build 14, a pending application has two minutes from boot to publish its Matter endpoints and synchronize the BLE host. A timer requests rollback if the trial fails and ESP-IDF can recover the previous slot. In manager v0.8.3, a fresh **Read S3 update status** can show **S3 ready for another update** after the boot check. The installed version can appear in HA before that check completes.
+
 Acceptance: import the image on 9.3.0, discover it in HA, install, reboot and verify the
 new S3 version, unchanged H2 checksum and retained endpoint ids/fabrics/bonds. Interrupt
 download and installation separately; boot a deliberately unhealthy test image and

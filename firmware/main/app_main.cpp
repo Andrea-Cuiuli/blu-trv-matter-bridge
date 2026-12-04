@@ -6,6 +6,8 @@
 #include "trv_diagnostic_logs.h"
 #include "trv_gatt_probe.h"
 #include "trv_valve_cluster.h"
+#include <app/clusters/ota-requestor/CodegenIntegration.h>
+#include <app/clusters/ota-requestor/OTARequestorAttributes.h>
 #include <app/clusters/ota-requestor/OTARequestorInterface.h>
 #include <app/clusters/valve-configuration-and-control-server/CodegenIntegration.h>
 #include <app/server/CommissioningWindowManager.h>
@@ -177,19 +179,47 @@ static void publish_valve(size_t d, const bridge::State &s) {
     if (!active)
         valve.UpdateCurrentState(level ? ValveStateEnum::kOpen : ValveStateEnum::kClosed);
 }
-static void confirm_boot_health() {
-    static bool checked = false;
-    if (checked || !ble_hs_synced())
-        return;
-    // A complete model publication must succeed before accepting an OTA image.
-    // This still does not qualify network connectivity or physical valve health.
+static esp_timer_handle_t boot_timer;
+static std::atomic<bool> published_with_ble{false};
+static std::atomic<bool> slot_ready{false};
+static constexpr int64_t boot_deadline_us = 120LL * 1000000;
+
+// The ESP timer task can also recover a trial that stalls during Matter or BLE startup.
+// Only this callback changes the trial slot's boot state.
+static void check_boot_health(void *) {
     esp_ota_img_states_t state;
-    auto *running = esp_ota_get_running_partition();
-    if (esp_ota_get_state_partition(running, &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY)
-        ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
-    checked = true;
+    const auto rc = esp_ota_get_state_partition(esp_ota_get_running_partition(), &state);
+    if (rc != ESP_OK && rc != ESP_ERR_NOT_FOUND)
+        return; // Retry a failed metadata read. A USB bootstrap may have no OTA record.
+    if (rc == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY) {
+        if (!published_with_ble.load() || esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) {
+            static bool rollback_attempted = false;
+            if (!rollback_attempted && esp_timer_get_time() >= boot_deadline_us) {
+                rollback_attempted = true;
+                ESP_LOGE("boot", "OTA boot check timed out, requesting rollback");
+                // IDF checks for a bootable fallback before invalidating the trial.
+                auto err = esp_ota_mark_app_invalid_rollback_and_reboot();
+                ESP_LOGE("boot", "Rollback returned: %s", esp_err_to_name(err));
+            }
+            return;
+        }
+        state = ESP_OTA_IMG_VALID;
+        ESP_LOGI("boot", "OTA boot check passed");
+    }
+    slot_ready.store(rc == ESP_ERR_NOT_FOUND || state == ESP_OTA_IMG_VALID || state == ESP_OTA_IMG_UNDEFINED);
+    ESP_ERROR_CHECK(esp_timer_stop(boot_timer));
+    ESP_ERROR_CHECK(esp_timer_delete(boot_timer));
+}
+static void start_boot_health_check() {
+    esp_timer_create_args_t args{};
+    args.callback = check_boot_health;
+    args.name = "ota_boot";
+    ESP_ERROR_CHECK(esp_timer_create(&args, &boot_timer));
+    ESP_ERROR_CHECK(esp_timer_start_periodic(boot_timer, 1000000));
 }
 static void publish(intptr_t) {
+    // The requestor cannot open another OTA slot while this application is on trial.
+    chip::GetOTARequestorAttributes().SetUpdatePossible(slot_ready.load());
     poll_trv_enrollment();
     simulator.step(engine, now_ms());
     publishing = true;
@@ -218,7 +248,8 @@ static void publish(intptr_t) {
     }
     publish_trv_positions();
     publishing = false;
-    confirm_boot_health();
+    if (!published_with_ble.load() && ble_hs_synced())
+        published_with_ble.store(true);
 }
 static void create_devices(node_t *node) {
     endpoint::aggregator::config_t aggregator_config;
@@ -470,6 +501,7 @@ static int commissioning_command(int argc, char **argv) {
                : 1;
 }
 extern "C" void app_main() {
+    start_boot_health_check();
     ESP_ERROR_CHECK(nvs_flash_init()); // fail visibly; never erase credentials automatically
     load_identity();
     initialize_position_bindings();

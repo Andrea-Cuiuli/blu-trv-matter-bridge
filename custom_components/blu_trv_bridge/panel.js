@@ -156,7 +156,7 @@ class BridgePanel extends HTMLElement {
       if (status) status.textContent = [b.available ? "Online" : "Offline",
         "S3 firmware " + pretty(b.firmware) + (b.version == null ? "" : " (build "+b.version+")"),
         "Update state " + otaState(b.ota_state), b.progress == null ? "" : b.progress+"%",
-        b.requested ? (b.available && b.version === b.requested.version && b.firmware === b.requested.name ? "Running version confirmed: " :
+        b.requested ? (b.available && b.version === b.requested.version && b.firmware === b.requested.name ? "Running version matches request: " :
           "Last install requested: ")+b.requested.name : ""].filter(Boolean).join(" · ");
       for (const r of b.radiators) {
         const dl = this.live.get(r.key);
@@ -405,7 +405,8 @@ class BridgePanel extends HTMLElement {
       settings.append(element("p",[
         "Read at "+report.readAt,"Running build "+report.build,otaState(report.state),
         report.progress == null ? "" : report.progress+"%",
-        report.possible === false ? "S3 reports updates are unavailable" : ""
+        report.possible === false ? "S3 reports updates are unavailable" :
+          report.build >= 14 && report.possible === true ? "S3 ready for another update" : ""
       ].filter(Boolean).join(" · ")));
       const reasons = ["Unknown","Success","Failure","Timeout","Provider delay"];
       if (report.events.length) {

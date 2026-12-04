@@ -351,6 +351,14 @@ These tests cover a mid-download reset and a reset before first-boot
 confirmation. They leave resets during boot-selection metadata writes,
 runtime failures after confirmation and recovery with four TRVs untested.
 
+### Build 12 failed before receiving build 13 on December 4
+
+Matter Server 9.3.0 validated the local 0.8.1 image and offered it to the commissioned S3 over Thread. The S3 accepted the provider announcement and queried for the image. While still running 0.8.0, its OTA Requestor recorded **Checking → Downloading** for build 13, a **Download error** with **0 bytes received**, then **Downloading → Idle** with reason **Failure**. The report contained no platform error code. This attempt did not exercise patch reconstruction. The bridge continued answering Matter reads. [Read the S3 update status in Home Assistant](../updates.md#gateway-s3-ota)
+
+After one in-place power cycle, the operator read **0.7.0-pilot.1 (build 10), Idle** from the S3. The same enrolled TRV reported reachable, 0% open, a 20 °C target, valve-only regulation, calibrated, firmware 1.5.2 and −56 dBm. Temperature and battery were unknown at that observation. The rollback established that build 12 had not been accepted by the bootloader. ESP-IDF blocks a new OTA while the running slot is pending verification.
+
+The PSRAM-enabled SDK configuration had selected 1,024 OpenThread message buffers. The built-in pool occupied internal BSS. With 65 buffers the linked OpenThread instance shrank by 122,752 bytes. Build 14 also gives a pending application two minutes to complete a Matter publication and synchronize the BLE host before requesting bootloader rollback. [ESP-IDF rollback states](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/api-reference/system/ota.html#app-rollback)
+
 ## Pending evidence and release gates
 
 The [current board report](2026-11-24-board-bringup.md) establishes Thread attachment
