@@ -614,7 +614,25 @@ void refresh_staging() {
     }
 }
 } // namespace
+bool open_trv_staging() {
+    bool reachable = false;
+    for (size_t i = 0; i < capacity; ++i) {
+        if (devices[i].ep == chip::kInvalidEndpointId)
+            continue;
+        const auto state = trv_update::status(i, devices[i].identity).state;
+        if (state >= trv_update::State::checking && state <= trv_update::State::confirming)
+            return false;
+        reachable |= devices[i].reachable;
+    }
+    return reachable && trv_staging::open_local(allocate_update_action);
+}
 void publish_trv_positions() {
+    static uint16_t approval = 0;
+    const auto next = trv_staging::approval_action();
+    if (approval != next) {
+        approval = next;
+        notify_trv_actions_changed();
+    }
     refresh_staging();
     for (size_t i = 0; i < capacity; ++i) {
         auto &d = devices[i];
@@ -873,6 +891,11 @@ bool request_trv_update(size_t slot) {
     return true;
 }
 size_t format_trv_update_log(char *out, size_t size) {
+    if (auto candidate = trv_staging::pending()) {
+        const int n = snprintf(out, size, "BLU TRV OTA v3 local_verify %s %s %u\n", candidate->build.data(),
+                               candidate->digest.data(), unsigned(trv_staging::approval_action()));
+        return n > 0 && size_t(n) < size ? size_t(n) : 0;
+    }
     size_t used = snprintf(out, size, "BLU TRV OTA v2 %s %s %s\n", trv_staging::state(),
                            staged ? staged->build.data() : "-", staged ? staged->digest.data() : "-");
     if (used >= size)

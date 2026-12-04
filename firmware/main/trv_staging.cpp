@@ -15,6 +15,7 @@
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <lwip/sockets.h>
 #include <openthread/dns_client.h>
 #include <openthread/netdata.h>
 #include <openthread/thread.h>
@@ -26,6 +27,12 @@ constexpr char host[] = "repo.shelly.cloud";
 constexpr char catalogue[] = "/firmware/BLE_DEVICES/SBTR-001AEU.txt";
 constexpr char application[] = "/firmware/BLE_DEVICES/SBTR-001AEU.gbl";
 Package published;
+Package candidate;
+std::atomic<bool> approved{false};
+// Only the Matter thread opens windows, allocates IDs and checks the advertised ID.
+uint16_t local_action = 0;
+uint16_t (*allocate_action)() = nullptr;
+constexpr uint16_t local_port = 58271;
 std::atomic<const char *> phase{"waiting"};
 std::atomic<bool> running{false};
 std::atomic<int64_t> next_check{0};
@@ -125,6 +132,20 @@ bool read_build(const char *address, bridge::TrvFirmware &build) {
     memcpy(build.data(), text, count);
     return true;
 }
+const char *verify_image(bridge::TrvPackage &image) {
+    auto crc = esp_rom_crc32_le(0, image.bytes, image.size);
+    uint8_t hash[32];
+    size_t hash_size = 0;
+    if (!bridge::valid_trv_package(image.bytes, image.size, crc) ||
+        psa_hash_compute(PSA_ALG_SHA_256, image.bytes, image.size, hash, sizeof(hash), &hash_size) !=
+            PSA_SUCCESS ||
+        hash_size != sizeof(hash)) {
+        return "format";
+    }
+    for (size_t i = 0; i < sizeof(hash); ++i)
+        snprintf(image.digest.data() + 2 * i, 3, "%02x", hash[i]);
+    return nullptr;
+}
 const char *read_image(const char *address, bridge::TrvPackage &image) {
     phase = "downloading";
     size_t capacity = 0;
@@ -152,18 +173,7 @@ const char *read_image(const char *address, bridge::TrvPackage &image) {
             })) {
         return memory_error ? "memory" : "download_error";
     }
-    auto crc = esp_rom_crc32_le(0, image.bytes, image.size);
-    uint8_t hash[32];
-    size_t hash_size = 0;
-    if (!bridge::valid_trv_package(image.bytes, image.size, crc) ||
-        psa_hash_compute(PSA_ALG_SHA_256, image.bytes, image.size, hash, sizeof(hash), &hash_size) !=
-            PSA_SUCCESS ||
-        hash_size != sizeof(hash)) {
-        return "format";
-    }
-    for (size_t i = 0; i < sizeof(hash); ++i)
-        snprintf(image.digest.data() + 2 * i, 3, "%02x", hash[i]);
-    return nullptr;
+    return verify_image(image);
 }
 bool stage() {
     if (std::time(nullptr) < 1704067200) {
@@ -184,6 +194,88 @@ bool stage() {
     phase = result;
     return std::strcmp(result, "ready") == 0;
 }
+// A CASE administrator opens one window. An upload is only a candidate until
+// the administrator compares its complete build and digest over Matter and
+// invokes the action allocated for these immutable bytes.
+struct Socket {
+    int fd;
+    ~Socket() {
+        if (fd >= 0)
+            close(fd);
+    }
+};
+bool receive_exact(int fd, void *target, size_t count, int64_t deadline) {
+    auto *out = static_cast<uint8_t *>(target);
+    while (count && esp_timer_get_time() < deadline) {
+        const auto n = recv(fd, out, std::min(count, size_t(4096)), 0);
+        if (n <= 0)
+            return false;
+        out += n;
+        count -= size_t(n);
+    }
+    return count == 0;
+}
+const char *receive_local() {
+    Socket listener{socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP)};
+    sockaddr_in6 addr{};
+    addr.sin6_family = AF_INET6;
+    addr.sin6_port = htons(local_port);
+    int reuse = 1;
+    if (listener.fd < 0 || setsockopt(listener.fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) < 0 ||
+        bind(listener.fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0 ||
+        listen(listener.fd, 1) < 0)
+        return "local_error";
+    phase = "local_wait";
+    fd_set readers;
+    FD_ZERO(&readers);
+    FD_SET(listener.fd, &readers);
+    timeval timeout{45, 0};
+    if (select(listener.fd + 1, &readers, nullptr, nullptr, &timeout) != 1)
+        return "local_error";
+    Socket peer{accept(listener.fd, nullptr, nullptr)};
+    close(listener.fd);
+    listener.fd = -1;
+    timeout = {30, 0};
+    if (peer.fd < 0 || setsockopt(peer.fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0)
+        return "local_error";
+    phase = "local_receiving";
+    const auto deadline = esp_timer_get_time() + 1800LL * 1000000;
+    auto image = std::make_shared<bridge::TrvPackage>();
+    if (const char *error = bridge::read_local_package(
+            *image, current(),
+            [&](void *out, size_t count) { return receive_exact(peer.fd, out, count, deadline); },
+            [](size_t size) {
+                return static_cast<uint8_t *>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+            },
+            verify_image))
+        return error;
+    std::atomic_store(&candidate, Package(image));
+    phase = "local_verify";
+    send(peer.fd, "OK", 2, 0);
+    return nullptr;
+}
+
+void local_worker(void *) {
+    auto result = receive_local();
+    if (!result) {
+        const auto deadline = esp_timer_get_time() + 120LL * 1000000;
+        while (!approved.load() && esp_timer_get_time() < deadline)
+            vTaskDelay(pdMS_TO_TICKS(100));
+        if (approved.load()) {
+            std::atomic_store(&published, std::atomic_load(&candidate));
+            result = "ready";
+        } else {
+            result = "local_error";
+        }
+    }
+    std::atomic_store(&candidate, Package{});
+    phase = result;
+    // HA now tracks the catalogue. Keep serving the verified package between
+    // releases even on a network with no vendor-facing route.
+    next_check = strcmp(result, "ready") == 0 ? INT64_MAX : esp_timer_get_time() + 300LL * 1000000;
+    running = false;
+    vTaskDelete(nullptr);
+}
 void worker(void *) {
     bool ok = stage();
     static unsigned failures = 0;
@@ -202,6 +294,34 @@ void poll() {
         next_check = esp_timer_get_time() + 60000000;
         running = false;
     }
+}
+bool open_local(uint16_t (*allocate)()) {
+    if (running.exchange(true))
+        return false;
+    allocate_action = allocate;
+    local_action = 0;
+    approved = false;
+    if (xTaskCreate(local_worker, "trv_local", 4608, nullptr, 3, nullptr) != pdPASS) {
+        running = false;
+        return false;
+    }
+    return true;
+}
+Package pending() { return std::atomic_load(&candidate); }
+uint16_t approval_action() {
+    if (!pending())
+        return 0;
+    if (!local_action && allocate_action) {
+        local_action = allocate_action();
+        allocate_action = nullptr;
+    }
+    return local_action;
+}
+bool approve(uint16_t id) {
+    if (!id || id != approval_action())
+        return false;
+    approved = true;
+    return true;
 }
 Package current() { return std::atomic_load(&published); }
 const char *state() { return phase.load(); }

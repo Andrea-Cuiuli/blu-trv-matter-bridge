@@ -21,7 +21,7 @@ from matter_server.client.exceptions import MatterClientException
 from matter_server.common.errors import MatterError
 from matter_server.common.models import UpdateSource
 
-from . import trv_update
+from . import local_staging, trv_update
 from .bindings import Sources, read_list, room_target
 from .discovery import (
     PAIR_ACTIONS,
@@ -70,6 +70,10 @@ class Manager:
         self.diagnostics = {}
         self.installing = set()
         self.trv_updates = {}
+        self.entry = entry
+        self.staging_tasks = {}
+        self.staging_retry = {}
+        self.staging_errors = {}
         self.compatibility = None
 
     async def read_trv_release(self):
@@ -279,6 +283,62 @@ class Manager:
         if self.diagnostics.get(key) is pending:
             self.trv_updates[key] = (node.node_data, staging)
             self.diagnostics[key] = (node.node_data, now + 20, rows)
+            self.schedule_local_staging(node, key, staging)
+
+    def schedule_local_staging(self, node, key, staging):
+        build = self.trv_catalogue.data
+        version = self.reported(node, node.node_data.attributes, 0, 40, 9)
+        if (
+            not isinstance(version, int)
+            or version < 15
+            or not staging.phase
+            or not self.trv_catalogue.last_update_success
+            or not firmware_version(build)
+        ):
+            return
+        if staging.phase == "ready" and staging.build == build:
+            self.staging_errors.pop(key, None)
+            return
+        if (
+            key in self.staging_tasks
+            or key in self.installing
+            or monotonic() < self.staging_retry.get(key, 0)
+            or staging.phase
+            in (
+                "resolving",
+                "catalogue",
+                "downloading",
+                "local_wait",
+                "local_receiving",
+                "local_verify",
+            )
+        ):
+            return
+        attrs = self.inventory(node)
+        if not any(
+            self.reported(node, attrs, ep, 57, 17) is True
+            for ep in self.trv_endpoints(node, attrs)
+        ):
+            return
+        self.staging_tasks[key] = self.entry.async_create_background_task(
+            self.hass,
+            self.stage_locally(node, key, build),
+            "Stage Shelly TRV firmware over local IPv6",
+        )
+
+    async def stage_locally(self, node, key, build):
+        self.staging_errors.pop(key, None)
+        try:
+            async with asyncio.timeout(2000):
+                await local_staging.stage(self, key, node, build)
+        except local_staging.LocalDeliveryError as exc:
+            self.staging_errors[key] = f"{exc} Retrying in five minutes."
+        except (*DEVICE_ERRORS, EOFError) as exc:
+            self.staging_errors[key] = "Local staging will retry in five minutes."
+            logging.getLogger(__name__).debug("Local TRV staging failed: %s", exc)
+        finally:
+            self.staging_retry[key] = monotonic() + 300
+            self.staging_tasks.pop(key, None)
 
     def supports_maintenance(self, node):
         version = self.reported(node, node.node_data.attributes, 0, 40, 9)
@@ -375,6 +435,7 @@ class Manager:
                         staging_phase=offers[1].phase
                         if offers and offers[0] is n.node_data
                         else None,
+                        staging_error=self.staging_errors.get(self.diagnostic_key(n)),
                         staged_build=offers[1].build
                         if offers and offers[0] is n.node_data
                         else None,

@@ -434,21 +434,6 @@ void finish_sensor_read(int rc, std::optional<bridge::TrvSensorSample> sample = 
             ble_gattc_read_by_uuid(connection, 1, UINT16_MAX, &firmware_uuid.u, firmware_lookup, nullptr))
         finish_firmware_read(err);
 }
-int sample_read(uint16_t conn, const ble_gatt_error *error, ble_gatt_attr *attr, void *) {
-    if (!active.load() || stopping || conn != connection)
-        return 0;
-    std::optional<bridge::TrvSensorSample> sample;
-    if (!error->status && secure_peer() && attr && attr->om) {
-        const size_t size = OS_MBUF_PKTLEN(attr->om);
-        uint8_t bytes[64];
-        // A short ATT read at the MTU limit could be just the first fragment.
-        if (size <= sizeof(bytes) && size + 1 < ble_att_mtu(conn) &&
-            os_mbuf_copydata(attr->om, 0, size, bytes) == 0)
-            sample = bridge::decode_trv_sensor_sample(bytes, size);
-    }
-    finish_sensor_read(error->status ? error->status : (sample ? 0 : BLE_HS_EBADDATA), sample);
-    return 0;
-}
 // Limits are optional on older firmware. A partial or unreadable pair is not usable.
 std::optional<bridge::TrvClimate> climate_readback() {
     const auto &v = snapshot.values;
@@ -520,33 +505,25 @@ bool may_send_room_rpc() {
            room_request_current(selected_slot, room_request);
 }
 void room_sample_again(ble_npl_event *);
-int room_sample_read(uint16_t conn, const ble_gatt_error *error, ble_gatt_attr *attr, void *) {
-    if (stopping || !active.load() || operation != Operation::room || conn != connection)
-        return 0;
-    if (!may_send_room_rpc() || error->status || !attr || !attr->om) {
-        disconnect(error->status ? error->status : BLE_HS_EAPP);
-        return 0;
+void complete_sample_read(int error, const std::optional<bridge::TrvSensorSample> &sample) {
+    if (operation != Operation::room) {
+        finish_sensor_read(error, sample);
+        return;
     }
-    uint8_t bytes[64];
-    size_t size = OS_MBUF_PKTLEN(attr->om);
-    auto sample =
-        size <= sizeof(bytes) && size + 1 < ble_att_mtu(conn) && !os_mbuf_copydata(attr->om, 0, size, bytes)
-            ? bridge::decode_trv_sensor_sample(bytes, size)
-            : std::nullopt;
-    if (!sample) {
-        disconnect(BLE_HS_EBADDATA);
-        return 0;
+    if (error || !may_send_room_rpc() || !sample) {
+        disconnect(error ? error : BLE_HS_EAPP);
+        return;
     }
     if (!room_ack) {
         if (room_request.deci_c && !room_request.previously_owned &&
             ((room_request.valve_only_trial && sample->external_deci_c) ||
              !mark_room_owned(selected_slot, requested_identity))) {
             disconnect(BLE_HS_EAPP);
-            return 0;
+            return;
         }
         room_packet = sample->packet_id;
         phase(Phase::configuring);
-        int rc = start_room_rpc(conn, room_request.deci_c, may_send_room_rpc, [](int result) {
+        int rc = start_room_rpc(connection, room_request.deci_c, may_send_room_rpc, [](int result) {
             if (result || !may_send_room_rpc()) {
                 disconnect(result ? result : BLE_HS_EAPP);
                 return;
@@ -564,13 +541,55 @@ int room_sample_read(uint16_t conn, const ble_gatt_error *error, ble_gatt_attr *
         finish_sensor_read(0, sample);
     } else if (int rc = ble_npl_callout_reset(&room_verify, ble_npl_time_ms_to_ticks32(1200)))
         disconnect(rc);
-    return 0;
+}
+std::array<uint8_t, 64> sample_bytes;
+size_t sample_length;
+int sample_fragment(uint16_t conn, const ble_gatt_error *error, ble_gatt_attr *attr, void *) {
+    if (!active.load() || stopping || conn != connection)
+        return BLE_HS_EDONE;
+    if (error->status == BLE_HS_EDONE && secure_peer()) {
+        auto sample = bridge::decode_trv_sensor_sample(sample_bytes.data(), sample_length);
+        complete_sample_read(sample ? 0 : BLE_HS_EBADDATA, sample);
+        return 0;
+    }
+    if (!error->status && secure_peer() && attr && attr->handle == sample_handle && attr->om) {
+        const size_t n = OS_MBUF_PKTLEN(attr->om);
+        if (attr->offset == sample_length && n <= sample_bytes.size() - sample_length &&
+            os_mbuf_copydata(attr->om, 0, n, sample_bytes.data() + sample_length) == 0) {
+            sample_length += n;
+            return 0;
+        }
+    }
+    complete_sample_read(error->status ? error->status : BLE_HS_EBADDATA, {});
+    return BLE_HS_EDONE;
+}
+int sample_lookup(uint16_t conn, const ble_gatt_error *error, ble_gatt_attr *attr, void *) {
+    if (!active.load() || stopping || conn != connection)
+        return BLE_HS_EDONE;
+    if (!error->status && attr && !sample_handle) {
+        sample_handle = attr->handle;
+        return 0;
+    }
+    if (error->status == BLE_HS_EDONE && sample_handle) {
+        if (int rc = ble_gattc_read_long(conn, sample_handle, 0, sample_fragment, nullptr))
+            complete_sample_read(rc, {});
+    } else {
+        complete_sample_read(error->status ? error->status : BLE_HS_EBADDATA, {});
+    }
+    return BLE_HS_EDONE;
+}
+int read_sample() {
+    sample_length = 0;
+    if (!secure_peer())
+        return BLE_HS_EAUTHEN;
+    if (sample_handle)
+        return ble_gattc_read_long(connection, sample_handle, 0, sample_fragment, nullptr);
+    return ble_gattc_read_by_uuid(connection, 1, UINT16_MAX, &sample_uuid.u, sample_lookup, nullptr);
 }
 void room_sample_again(ble_npl_event *) {
     if (stopping || !active.load() || operation != Operation::room)
         return;
-    int rc =
-        sample_handle ? ble_gattc_read(connection, sample_handle, room_sample_read, nullptr) : BLE_HS_ENOENT;
+    int rc = read_sample();
     if (rc)
         disconnect(rc);
 }
@@ -687,8 +706,7 @@ void reads_complete() {
         return;
     }
     if (poll || operation == Operation::reconnect) {
-        const int err =
-            sample_handle ? ble_gattc_read(connection, sample_handle, sample_read, nullptr) : BLE_HS_ENOENT;
+        const int err = read_sample();
         if (err)
             finish_sensor_read(err);
         return;

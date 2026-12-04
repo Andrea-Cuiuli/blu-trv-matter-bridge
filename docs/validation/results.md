@@ -405,3 +405,9 @@ The operator then started one mechanical calibration from **TRV maintenance**. T
 On the same enrollment the operator applied **TRV regulation** and observed the **Regulation** reading change to **TRV**. After applying **Valve only**, the reading returned to **Valve only**. Both observations came from the reported mode on the TRV card.
 
 At the end of the sequence, the read-only **Valve opening** and **Target** readings again showed 0% and 20 °C. The operator resumed Better Thermostat for this TRV. Intermediate openings during motor movement were unmeasured.
+
+### Build 14 recovery and local TRV staging
+
+On December 4 the installed bridge updated wirelessly from build 10 to build 14. The operator’s live S3 status showed **Applied build 14** and **Applying → Idle · Success**. The bonded TRV reported reachable, 0% opening, 20 °C target, valve-only regulation, calibrated and −56 dBm on firmware 1.5.2. Temperature and battery were unknown. The bridge reported no NAT64 route for its vendor lookup.
+
+For build 15 the HA acquisition code fetched Shelly’s stable 496,348-byte GBL, bracketed by matching catalogue reads. The receiver’s container checks passed. Its SHA-256 was `3021de6071ccb740da71eff647548a87b0c9ac103dd26864eb4327441174e80c`. Local IPv6 and Matter fixtures exercised upload, independent checksum comparison and rejection of a changed catalogue. The firmware host tests rejected truncated and malformed uploads. Field confirmation requires **Ready** and a matching digest on the installed bridge with NAT64 off. A later real vendor release and interrupted downstream BLE recovery remain open.

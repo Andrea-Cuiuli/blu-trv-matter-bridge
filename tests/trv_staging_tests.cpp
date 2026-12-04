@@ -102,5 +102,45 @@ int main(int argc, char **argv) {
     assert(std::strcmp(published->build.data(), b) == 0 && published->bytes[48] == 2);
     assert(std::strcmp(active_transfer->build.data(), a) == 0 && active_transfer->bytes[48] == 1);
     assert(run(a, a) == "version" && published->bytes[48] == 2);
+    // Exercise the same bounded receiver as the S3, including interrupted frames.
+    const std::string label(a);
+    auto payload = fixture(5);
+    std::vector<uint8_t> wire{'B', 'L', 'U', '1', uint8_t(label.size()), 0, 0, 0, uint8_t(payload.size())};
+    wire.insert(wire.end(), label.begin(), label.end());
+    wire.insert(wire.end(), payload.begin(), payload.end());
+    auto receive = [&](const std::vector<uint8_t> &src, StagedTrvPackage previous = {}) {
+        size_t pos = 0;
+        TrvPackage image;
+        const char *error = read_local_package(
+            image, previous,
+            [&](void *out, size_t len) {
+                if (len > src.size() - pos)
+                    return false;
+                std::memcpy(out, src.data() + pos, len);
+                pos += len;
+                return true;
+            },
+            [](size_t n) { return static_cast<uint8_t *>(std::malloc(n)); },
+            [](TrvPackage &file) -> const char * {
+                std::vector<uint8_t> v(file.bytes, file.bytes + file.size);
+                return valid(v) ? nullptr : "format";
+            });
+        if (!error)
+            assert(image.build.data() == label && image.size == payload.size());
+        return error == nullptr;
+    };
+    assert(receive(wire));
+    for (size_t n = 0; n < wire.size(); ++n)
+        assert(!receive({wire.begin(), wire.begin() + n}));
+    auto broken = wire;
+    broken[5] = 0x7f;
+    assert(!receive(broken));
+    broken = wire;
+    broken[4] = 0;
+    assert(!receive(broken));
+    broken = wire;
+    broken.back() ^= 1;
+    assert(!receive(broken));
+    assert(!receive(wire, published)); // Older candidate cannot displace the newer stage.
     return 0;
 }

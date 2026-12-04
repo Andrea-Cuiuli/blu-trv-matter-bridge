@@ -4,6 +4,7 @@
 #include "bridge/enrollment.hpp"
 #include "matter_trv_position.h"
 #include "trv_gatt_probe.h"
+#include "trv_staging.h"
 #include <access/AccessControl.h>
 #include <app/AttributeValueEncoder.h>
 #include <app/CommandHandler.h>
@@ -86,6 +87,19 @@ class EnrollmentActions final : public DefaultServerCluster {
             });
         case Act::Attributes::ActionList::Id:
             return out.EncodeList([](const auto &encoder) {
+                Act::Structs::ActionStruct::Type local;
+                local.actionID = 3;
+                local.name = CharSpan::fromCharString("Stage TRV firmware");
+                local.type = Act::ActionTypeEnum::kOther;
+                local.endpointListID = enrollment_list;
+                local.supportedCommands.Set(Act::CommandBits::kStartAction);
+                local.state = Act::ActionStateEnum::kInactive;
+                ReturnErrorOnFailure(encoder.Encode(local));
+                if (auto id = trv_staging::approval_action()) {
+                    local.actionID = id;
+                    local.name = CharSpan::fromCharString("Accept verified TRV firmware");
+                    ReturnErrorOnFailure(encoder.Encode(local));
+                }
                 for (size_t n = 0; n < 2 + bridge::Enrollment::capacity; ++n) {
                     const auto id = n < 2 ? uint16_t(n + 1) : physical_endpoint(n - 2);
                     if (id == kInvalidEndpointId)
@@ -133,6 +147,10 @@ class EnrollmentActions final : public DefaultServerCluster {
         if (r.path.mCommandId == Act::Commands::StartAction::Id) {
             Act::Commands::StartAction::DecodableType args;
             ReturnErrorOnFailure(args.Decode(input));
+            if (args.actionID == 3)
+                return open_trv_staging() ? Status::Success : Status::Busy;
+            if (trv_staging::approve(args.actionID))
+                return Status::Success;
             char name[32];
             for (size_t slot = 0; args.actionID && slot < bridge::Enrollment::capacity; ++slot)
                 if (trv_install_action(slot, name, sizeof(name)) == args.actionID)

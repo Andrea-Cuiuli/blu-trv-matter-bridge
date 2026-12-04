@@ -70,6 +70,8 @@ The bridge uses the standard Actions, Diagnostic Logs and Thermostat clusters. C
 
 **Which TRV is the update for?** Manager 0.6.1 attaches the firmware notification to the existing Shelly-compatible TRV when connected, using its Home Assistant device name and room. Otherwise it uses the enrolled Matter TRV. Upgrading from 0.6.0 corrects an existing notification labelled “BLU TRV Bridge Manager” on the next inventory refresh. The same update entity follows the TRV through this change. A separate Marketplace update for the manager has its own integration version.
 
+With manager v0.9.0 and S3 build 15, Home Assistant can stage Shelly’s firmware on the bridge over local IPv6 with NAT64 disabled. The catalogue check and transfer run automatically while the TRV stays in service. [Local staging and verification](updates.md#local-staging-through-home-assistant)
+
 With manager and S3 0.8.0, an enrolled device connected through **Shelly compatibility** receives a stock Shelly update when the S3 stages a newer stable model image. **TRV firmware staging** shows the bridge’s result. Choose **TRV firmware → Check TRV firmware** to compare a ready image against Shelly. Open **Settings → Updates → Shelly → [your TRV name]** to install an eligible update. The manager suppresses the duplicate notification once the matching stock offer appears. Older S3 receivers with discovery-only capability continue to report the catalogue. [Staging requirements](updates.md#automatic-staging-on-s3-080)
 
 From the repository root, build the S3 OTA image locally:

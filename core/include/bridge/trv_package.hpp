@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -83,6 +84,34 @@ const char *stage_trv_release(const StagedTrvPackage &previous, ReadBuild read_b
 }
 
 inline constexpr size_t max_trv_package = 2 * 1024 * 1024;
+// BLU1 carries one length-prefixed release ID and one bounded GBL file. This
+// fills a private candidate only. Publication requires a separate Matter action.
+template <typename Read, typename Allocate, typename Verify>
+const char *read_local_package(TrvPackage &image, const StagedTrvPackage &previous, Read read,
+                               Allocate allocate, Verify verify) {
+    uint8_t header[9];
+    if (!read(header, sizeof(header)) || std::memcmp(header, "BLU1", 4) != 0 || !header[4] || header[4] > 64)
+        return "format";
+    image.size =
+        (uint32_t(header[5]) << 24) | (uint32_t(header[6]) << 16) | (uint32_t(header[7]) << 8) | header[8];
+    if (image.size < 28 || image.size > bridge::max_trv_package || !read(image.build.data(), header[4]) ||
+        !bridge::parse_trv_release({image.build.data(), header[4]}))
+        return "format";
+    if (previous && image.build != previous->build &&
+        !bridge::newer_trv_release(image.build.data(), previous->build.data()))
+        return "version";
+    image.bytes = allocate(image.size);
+    if (!image.bytes)
+        return "memory";
+    if (!read(image.bytes, image.size))
+        return "local_error";
+    if (const char *error = verify(image))
+        return error;
+    if (previous && ((image.build == previous->build) != (image.digest == previous->digest)))
+        return "changed";
+    return nullptr;
+}
+
 // Check the public GBL v3 framing of the encrypted application profile used by SBTR-001AEU.
 // The manufacturer bootloader validates and decrypts the inner application.
 inline bool valid_trv_package(const uint8_t *bytes, size_t size, uint32_t crc) {

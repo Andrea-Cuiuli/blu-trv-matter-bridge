@@ -30,6 +30,8 @@ class Staging(NamedTuple):
     phase: str | None
     build: str | None
     rows: dict
+    digest: str | None = None
+    approval: int | None = None
 
 
 def parse_receipts(response):
@@ -38,6 +40,19 @@ def parse_receipts(response):
         raise ValueError("Invalid TRV update log length.")
     header = lines[0].split()
     legacy = header[:4] == ["BLU", "TRV", "OTA", "v1"]
+    if header[:5] == ["BLU", "TRV", "OTA", "v3", "local_verify"]:
+        if len(lines) != 1 or len(header) != 8:
+            raise ValueError("Invalid local staging receipt.")
+        build, digest, action = header[5:]
+        if not (
+            firmware_version(build)
+            and re.fullmatch("[0-9a-f]{64}", digest)
+            and action.isascii()
+            and action.isdecimal()
+            and 0x8000 <= int(action) < 0xFFFF
+        ):
+            raise ValueError("Invalid local staging identity.")
+        return Staging("local_verify", build, {}, digest, int(action))
     if legacy and len(header) == 6:
         phase, target, digest = None, *header[4:]
     elif header[:4] == ["BLU", "TRV", "OTA", "v2"] and len(header) == 7:
@@ -58,6 +73,10 @@ def parse_receipts(response):
             "format",
             "changed",
             "ready",
+            "local_wait",
+            "local_receiving",
+            "local_error",
+            "local_verify",
         }:
             raise ValueError("Unknown staging status.")
         if target == digest == "-" and len(lines) == 1 and phase != "ready":
@@ -88,7 +107,7 @@ def parse_receipts(response):
             raise ValueError("Invalid TRV update record.")
         seen.add(ep)
         rows[ep, uid] = (target, TransferState(state), percent, digest, action)
-    return Staging(phase, target, rows)
+    return Staging(phase, target, rows, digest)
 
 
 async def receipts(client, node):

@@ -36,7 +36,7 @@ The optional [Home Assistant manager](manager.md) is a local custom integration 
 
 The manager assigns room sensors using standard Binding and endpoint-scoped CASE View permission. It preserves unrelated entries, verifies list writes and records ownership before creating a permission. Before releasing a grant it reads the bridge's complete endpoint and binding lists. Missing responses defer cleanup. HA retries cleanup every ten minutes and on subsequent assignments. The panel shows the configured source separately from the temperature confirmed by the TRV. [Matter Server controller operations](https://github.com/matter-js/matterjs-server/blob/v1.5.5/docs/websockets_api.md)
 
-The S3 update path uses the Matter Server image store and the bridge's root OTA Requestor. The S3 stages the manufacturer’s model application over HTTPS through its existing Thread interface. The manager independently verifies the staged digest and invokes the selected TRV’s standard Matter Action when the owner requests installation. [Update and field validation boundaries](updates.md)
+The S3 update path uses the Matter Server image store and the bridge's root OTA Requestor. The HA manager can fetch the manufacturer’s model application over HTTPS and deliver its bytes over local IPv6. Build 15 uses separate administrator-authenticated Matter actions to open the receiver and accept the checksum-verified file. Direct S3 HTTPS staging is also available on networks with vendor connectivity. The manager independently verifies the staged digest and invokes the selected TRV’s standard Matter Action when the owner requests installation. [Update and field validation boundaries](updates.md)
 
 ### Home Assistant Shelly compatibility
 

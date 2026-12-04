@@ -188,9 +188,11 @@ class BridgePanel extends HTMLElement {
             version:"Catalogue version did not advance", downloading:"Downloading the model image",
             memory:"Insufficient bridge PSRAM", download_error:"Firmware download incomplete",
             format:"Unsupported firmware image", changed:"Catalogue changed during download",
+            local_wait:"Waiting for the local Home Assistant transfer", local_receiving:"Receiving firmware from Home Assistant",
+            local_verify:"Comparing the bridge checksum with Shelly’s file", local_error:"Local transfer incomplete",
             ready:"Ready · "+pretty(r.staged_build)
           }[r.staging_phase];
-          readings.push(["TRV firmware staging",phase]);
+          readings.push(["TRV firmware staging",r.staging_error || phase]);
         }
         if (r.maintenance) {
           readings.push(["Calibration",r.calibrated == null ? "Unknown" : r.calibrated ? "Calibrated" : "Uncalibrated"],

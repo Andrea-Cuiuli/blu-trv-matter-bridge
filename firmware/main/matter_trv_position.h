@@ -36,3 +36,4 @@ void calibration_queued(size_t slot, const bridge::EnrollmentId &id);
 uint16_t trv_install_action(size_t slot, char *name, size_t size);
 bool request_trv_update(size_t slot);
 size_t format_trv_update_log(char *out, size_t size);
+bool open_trv_staging();

@@ -743,7 +743,7 @@
   ],
   "application": {
     "path": "firmware/build/shelly_blu_bridge.bin",
-    "sha256": "48f705b201992d69c5fd0c61f78d8f19c4d7feb7738e637502c43b611625071b"
+    "sha256": "d28b1f32ea9dfdd5acb3505028ebab791e05666cb3ae448047f79e6c2fd56096"
   },
   "build_components": [
     "app_update",
@@ -965,7 +965,7 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/chip/lib/libCHIP.a",
-      "sha256": "4468c0689fcf56e0ffda7c4c9e7d5aa834c14a6daa6093aa9ae7d727dac12a1a",
+      "sha256": "2e48f48b664934027e85035578a5549b5678504cb774988fdf899858c718a9f6",
       "notice_review": "required"
     },
     {
@@ -1001,7 +1001,7 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/esp_app_format/libesp_app_format.a",
-      "sha256": "319462788c24db5e9cffca6d0baf8dca7d0d9d71ba7170b529ef093807bd2478",
+      "sha256": "6127ced706a8f5a73f3828dbfbf89386c0430457d67a0c163567475c7bd84d3f",
       "notice_review": "required"
     },
     {
@@ -1355,7 +1355,7 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/main/libmain.a",
-      "sha256": "47dcaa1c3a2438e3156ef6f82efae8ce43440b78577a945cc2875a8569539d9f",
+      "sha256": "0178ed2fba99e2431914f6dfb8b35069a5b9c0983d9aa5ff10e1eb675184ebce",
       "notice_review": "required"
     },
     {
@@ -1397,7 +1397,7 @@
     {
       "target": "esp32s3",
       "path": "esp-idf/openthread/libopenthread.a",
-      "sha256": "d08d94869fe9355f39a8eed6ee1b8dbef8fb8e429bf07a34e363ad7f56f3a63c",
+      "sha256": "005c2fe10b92a2de5fdd291bece59facd78ac6c651cbc09af1a74cd964459fb8",
       "notice_review": "required"
     },
     {

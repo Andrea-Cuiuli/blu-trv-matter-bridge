@@ -85,6 +85,16 @@ The parent device's firmware field identifies the S3 application.
 
 Manager 0.6.0 publishes a native Home Assistant update entity on each identified BLU TRV. The model catalogue is fetched once for all enrollments, from Shelly’s public HTTPS repository. Each TRV supplies its own installed version over BLE. Open **Settings → Updates** to see a newer release. A catalogue outage makes the offered version unknown. Normal heating continues locally. [Manager instructions](manager.md#update-firmware)
 
+### Local staging through Home Assistant
+
+With manager v0.9.0 and S3 build 15 or later, Home Assistant can deliver Shelly’s stable SBTR-001AEU release to the bridge. Leave NAT64 off on the border router. Home Assistant needs HTTPS access to Shelly and a local IPv6 route to the commissioned bridge. The manager gets its IPv6 addresses from Matter Server. Heating continues over Matter and BLE while staging runs in the background.
+
+After a fresh enrolled TRV becomes reachable and the catalogue is available, the manager fetches the model file from Shelly. It opens a one-transfer receiver on the S3 using an administrator-authenticated Matter action. The manager sends the file over TCP port 58271 on Thread. The S3 allocates up to 2 MiB of PSRAM, checks the GBL structure and CRC, and computes SHA-256. The manager reads the S3’s digest over Matter and rechecks the vendor catalogue before accepting those exact bytes with a separate, single-candidate action ID. An interrupted or unapproved upload expires. The bridge retains its previous verified image through a failed transfer.
+
+An empty cache after a reboot and a newly published catalogue build trigger staging automatically. Open **BLU TRV Bridge → [TRV] → TRV firmware staging** for progress. Once it shows **Ready**, choose **TRV firmware → Check TRV firmware** for an independent digest comparison. An already-current TRV can stay in service for this check. Future eligible updates use **Settings → Updates → Shelly → [TRV name] → Install**. The operator’s install action starts the separate BLE transfer.
+
+If local staging retries, check that HA Core can reach the bridge’s routable IPv6 address on TCP 58271. The receiver opens for 45 seconds after the authenticated action. The manager retries failed staging after five minutes while the bridge and an enrolled TRV are reachable. A successful local stage stays cached in RAM while HA checks the vendor catalogue every 12 hours.
+
 ### Automatic staging on S3 0.8.0
 
 Automatic staging requires manager and S3 0.8.0 or later. Update the S3 through **Bridge firmware**. Build 12 starts checking Shelly’s stable SBTR-001AEU catalogue once it has an enrolled endpoint. From 0.8.1 (build 13), the S3 waits for a fresh bonded position reading from at least one enrolled TRV and an idle BLE operation before starting the background check. It checks again every 12 hours and retries failures with backoff. For each new eligible release the S3 downloads the encrypted application directly from Shelly into PSRAM. After a bridge restart it reacquires the image.
