@@ -225,6 +225,25 @@ int main() {
     external[12] = external[13] = 0;
     external_sample = decode(external);
     CHECK(external_sample && external_sample->external_deci_c == 0);
+    // Firmware 1.5.2, valve-only mode: the raw object now carries four bytes.
+    std::vector<uint8_t> extended{0x44, 0x00, 0x16, 0x01, 0x25, 0x45, 0xc8, 0x00, 0x45,
+                                  0xad, 0x00, 0x54, 0x04, 0x22, 0x00, 0x04, 0x00};
+    auto current = decode(extended);
+    CHECK(current && current->battery_percent == 37 && current->measured_centi_c == 1730 &&
+          !current->external_deci_c);
+    // A separate read of the actual Sample BTHome Data characteristic.
+    extended[2] = 0x25;
+    extended[4] = 0x24;
+    current = decode(extended);
+    CHECK(current && current->packet_id == 0x25 && current->battery_percent == 36 &&
+          current->measured_centi_c == 1730 && !current->external_deci_c);
+    for (size_t size = 12; size < extended.size(); ++size)
+        CHECK(!decode_trv_sensor_sample(extended.data(), size));
+    // Raw data is opaque even if its contents resemble a temperature object.
+    extended[13] = 0x45;
+    extended.insert(extended.end(), {0x45, 0xc1, 0x00});
+    current = decode(extended);
+    CHECK(current && current->measured_centi_c == 1730 && current->external_deci_c == 193);
     auto damaged = frame;
     damaged[0] |= 1; // encrypted BTHome body
     CHECK(!decode(damaged));

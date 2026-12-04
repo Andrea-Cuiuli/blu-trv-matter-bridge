@@ -41,10 +41,10 @@ std::optional<TrvSensorSample> decode_trv_sensor_sample(const uint8_t *data, siz
         }
         case 0x3a: // Button event, one byte.
             break;
-        case 0x54: // Status counter, encoded as a one-byte raw object.
-            if (value != 1 || pos == length)
+        case 0x54: // BTHome raw object. The first byte gives the payload length.
+            if (value > length - pos)
                 return std::nullopt;
-            ++pos;
+            pos += value;
             break;
         default:
             return std::nullopt; // Object lengths are not self-describing.
