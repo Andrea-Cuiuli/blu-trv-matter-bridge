@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 const vendorUpdate = "https://shelly-api-docs.shelly.cloud/docs-ble/common/#support-over-the-air-firmware-update-ota";
 const pretty = (value, unit = "") => value == null ? "Unknown" : value + unit;
+const otaStates = ["Unknown","Idle","Checking","Query delayed","Downloading","Applying","Application delayed","Rolling back","Waiting for user consent"];
+const otaState = code => otaStates[code] || pretty(code);
 const element = (tag, text, css) => {
   const el = document.createElement(tag);
   if (text != null) el.textContent = text;
@@ -54,6 +56,7 @@ class BridgePanel extends HTMLElement {
     this.attachShadow({mode:"open"});
     this.pending = false;
     this.updates = new Map();
+    this.otaReports = new Map();
     this.releases = new Map();
     this.bindings = new Map();
     this.expanded = new Set();
@@ -149,11 +152,10 @@ class BridgePanel extends HTMLElement {
   }
   readings() {
     for (const b of this.data.bridges) {
-      const states = ["Unknown","Idle","Checking","Query delayed","Downloading","Applying","Application delayed","Rolling back","Waiting for user consent"];
       const status = this.live.get(b.key);
       if (status) status.textContent = [b.available ? "Online" : "Offline",
         "S3 firmware " + pretty(b.firmware) + (b.version == null ? "" : " (build "+b.version+")"),
-        "Update state " + (states[b.ota_state] || "Unknown"), b.progress == null ? "" : b.progress+"%",
+        "Update state " + otaState(b.ota_state), b.progress == null ? "" : b.progress+"%",
         b.requested ? (b.available && b.version === b.requested.version && b.firmware === b.requested.name ? "Running version confirmed: " :
           "Last install requested: ")+b.requested.name : ""].filter(Boolean).join(" · ");
       for (const r of b.radiators) {
@@ -391,6 +393,38 @@ class BridgePanel extends HTMLElement {
             "Install requested. Check the bridge’s running version after restart.");
         }
       }));
+    }
+    settings.append(button("Read S3 update status", () => this.run(async () => {
+      this.otaReports.delete(b.key);
+      this.render();
+      const report = await this.call("s3_update_status",b.key);
+      this.otaReports.set(b.key,{...report,readAt:new Date().toLocaleTimeString()});
+    },"S3 update status read from the bridge.")));
+    const report = this.otaReports.get(b.key);
+    if (report) {
+      settings.append(element("p",[
+        "Read at "+report.readAt,"Running build "+report.build,otaState(report.state),
+        report.progress == null ? "" : report.progress+"%",
+        report.possible === false ? "S3 reports updates are unavailable" : ""
+      ].filter(Boolean).join(" · ")));
+      const reasons = ["Unknown","Success","Failure","Timeout","Provider delay"];
+      if (report.events.length) {
+        settings.append(element("p","Recent S3 update events (newest first)"));
+        const list = element("ul");
+        for (const e of [...report.events].reverse()) {
+          let text;
+          if (e.type === 0) text = [otaState(e.previousState)+" → "+otaState(e.newState),reasons[e.reason] || pretty(e.reason),
+            e.targetSoftwareVersion == null ? "" : "build "+e.targetSoftwareVersion];
+          else if (e.type === 2) text = ["Download error","build "+pretty(e.softwareVersion),pretty(e.bytesDownloaded," bytes received"),
+            e.progressPercent == null ? "" : e.progressPercent+"%",e.platformCode == null ? "" : "platform code "+e.platformCode];
+          else text = ["Applied build "+pretty(e.softwareVersion)];
+          list.append(element("li",["#"+e.number,...text].filter(Boolean).join(" · ")));
+        }
+        settings.append(list);
+      }
+      if (report.history === "unsupported") settings.append(element("p","Reading event history requires Matter Server schema 14 and a compatible HA Matter client."));
+      else if (report.history === "incomplete") settings.append(element("p","The S3 could not return its complete update event history."));
+      else if (!report.events.length) settings.append(element("p","No retained S3 update events were returned."));
     }
     settings.append(element("p","The H2 Thread radio uses a separate USB firmware image."));
   }

@@ -34,6 +34,7 @@ ACTIONS = (
     "assign",
     "releases",
     "check",
+    "s3_update_status",
     "install",
     "shelly_connect",
     "shelly_disconnect",

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Validate a bridge firmware import before handing it to Matter Server."""
+"""Validate S3 firmware imports and read the bridge's Matter OTA requestor."""
 
 import hashlib
 import struct
@@ -82,3 +82,60 @@ def validate(image, vendor, product, running):
     except (KeyError, TypeError, IndexError, RecursionError, struct.error) as ex:
         raise ValueError("Malformed Matter image metadata.") from ex
     return {"version": int(version), "name": name}
+
+
+async def read_status(client, node_id):
+    """Read the S3 requestor directly, including its retained events on schema 14."""
+    paths = ["0/40/9", "0/42/1", "0/42/2", "0/42/3"]
+    events = []
+    history = "available"
+    if client.server_info.schema_version >= 14 and hasattr(client, "read"):
+        report = await client.read(
+            node_id, attribute_paths=paths, event_paths=[{"path": "0/42/*"}]
+        )
+        attrs = report.attributes
+        if report.event_status:
+            history = "incomplete"
+        # A requestor retains a bounded history, which may span multiple installs.
+        for event in sorted(report.events, key=lambda e: e.event_number):
+            if (event.node_id, event.endpoint_id, event.cluster_id) != (node_id, 0, 42):
+                continue
+            names = {
+                0: ("previousState", "newState", "reason", "targetSoftwareVersion"),
+                1: ("softwareVersion",),
+                2: (
+                    "softwareVersion",
+                    "bytesDownloaded",
+                    "progressPercent",
+                    "platformCode",
+                ),
+            }.get(event.event_id)
+            if names is None or not isinstance(event.data, dict):
+                continue
+            values = {
+                name: event.data.get(name, event.data.get(str(tag)))
+                for tag, name in enumerate(names)
+            }
+            events.append(
+                {
+                    "number": str(event.event_number),
+                    "type": event.event_id,
+                    **{
+                        key: value if type(value) is int else None
+                        for key, value in values.items()
+                    },
+                }
+            )
+    else:
+        attrs = await client.read_attribute(node_id, paths)
+        history = "unsupported"
+    if type(attrs.get("0/40/9")) is not int or type(attrs.get("0/42/2")) is not int:
+        raise ValueError("The S3 did not report its running build and update state.")
+    return {
+        "build": attrs["0/40/9"],
+        "state": attrs["0/42/2"],
+        "possible": attrs.get("0/42/1"),
+        "progress": attrs.get("0/42/3"),
+        "history": history,
+        "events": events[-12:],
+    }

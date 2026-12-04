@@ -462,6 +462,15 @@ class Manager:
         if action == "snapshot":
             await self.discover_existing()
             return self.snapshot()
+        if action == "s3_update_status":
+            from .ota import read_status
+
+            node = self.bridge(key)
+            if not node.available or not self.client.connection.connected:
+                raise ValueError(
+                    "The bridge is offline. Read the status once it reconnects."
+                )
+            return await read_status(self.client, node.node_id)
         if action == "shelly_connect":
             return await self.compatibility.connect(key)
         if action == "shelly_disconnect":

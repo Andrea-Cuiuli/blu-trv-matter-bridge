@@ -26,6 +26,8 @@ between two progress readings gives an estimate for that installation.
 [Pinned ESP32 image processor](https://github.com/espressif/connectedhomeip/blob/0998b87db7aeed765852b778e79cb7d2afb1f909/src/platform/ESP32/OTAImageProcessorImpl.cpp)
 · [Requestor block-size limit](https://github.com/espressif/connectedhomeip/blob/0998b87db7aeed765852b778e79cb7d2afb1f909/src/app/clusters/ota-requestor/DefaultOTARequestorDriver.h)
 
+If an installation request leaves the parent at **Idle** on its previous build, open **Bridge firmware → Read S3 update status** in manager v0.8.2 or later. This reads the running build and update state directly from the online S3. With Matter Server schema 14, the panel also lists up to twelve retained OTA events, newest first. A **Download error** can include the target build, byte count and platform error code. Record the event sequence before retrying or restarting the bridge. Events may come from earlier attempts and can expire. The **Last install requested** label records Matter Server accepting the request. The **TRV firmware staging** row describes the separate download of a vendor image for a TRV.
+
 Acceptance: import the image on 9.3.0, discover it in HA, install, reboot and verify the
 new S3 version, unchanged H2 checksum and retained endpoint ids/fabrics/bonds. Interrupt
 download and installation separately; boot a deliberately unhealthy test image and

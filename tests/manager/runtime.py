@@ -306,6 +306,72 @@ async def test():
             )
             client.update_node = AsyncMock()
             client.upload_ota_file = AsyncMock()
+            client.server_info.schema_version = 14
+            attrs_ota = {"0/40/9": 12, "0/42/2": 1, "0/42/3": None, "0/42/1": True}
+
+            def event(ep, number, event_id, payload):
+                return NS(
+                    node_id=29,
+                    endpoint_id=ep,
+                    cluster_id=42,
+                    event_id=event_id,
+                    event_number=number,
+                    data=payload,
+                )
+
+            client.read = AsyncMock(
+                return_value=NS(
+                    attributes=attrs_ota,
+                    event_status={},
+                    events=[
+                        event(
+                            0,
+                            100,
+                            2,
+                            {
+                                "bytesDownloaded": 0,
+                                "softwareVersion": 13,
+                                "progressPercent": None,
+                                "platformCode": None,
+                            },
+                        ),
+                        event(0, 99, 0, {"0": 1, "1": 2, "2": 1, "3": None}),
+                        event(11, 101, 2, {"bytesDownloaded": 499}),
+                    ],
+                )
+            )
+            report = await manager.command("s3_update_status", "29", {})
+            client.read.assert_awaited_once_with(
+                29,
+                attribute_paths=["0/40/9", "0/42/1", "0/42/2", "0/42/3"],
+                event_paths=[{"path": "0/42/*"}],
+            )
+            assert (
+                report["state"] == 1
+                and report["build"] == 12
+                and report["progress"] is None
+            )
+            assert [e["number"] for e in report["events"]] == ["99", "100"]
+            assert (
+                report["events"][0]["newState"] == 2
+                and report["events"][1]["bytesDownloaded"] == 0
+            )
+            assert report["events"][1]["platformCode"] is None
+            client.read.return_value.events = []
+            assert (await manager.command("s3_update_status", "29", {}))["events"] == []
+            client.read.return_value.event_status = {"0/42/*": NS(status=1)}
+            assert (await manager.command("s3_update_status", "29", {}))[
+                "history"
+            ] == "incomplete"
+            client.server_info.schema_version = 13
+            with patch.object(
+                client, "read_attribute", AsyncMock(return_value=attrs_ota)
+            ):
+                assert (await manager.command("s3_update_status", "29", {}))[
+                    "history"
+                ] == "unsupported"
+            client.update_node.assert_not_awaited()
+            client.upload_ota_file.assert_not_awaited()
             # The old interview and a past install request can both describe another slot.
             bridge.node_data.attributes["0/40/9"] = target["version"]
             manager.ota_record(bridge)["requested"] = target
