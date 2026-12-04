@@ -58,6 +58,7 @@ with sync_playwright() as playwright:
         if(action==='install') b.requested = {version:2,name:'0.2.0'};
       },fetchWithAuth:async()=>({ok:true})};
       window.showExisting=yes=>{b.radiators=yes?[r]:[];return panel.refresh(true);};
+      window.linkStatus=up=>{Object.assign(r,{available:up,staging_phase:up?"ready":"dns_no_nat64",ble_poll:{step:"security",result:23,age:10}});return panel.refresh(true);};
       window.identify=yes=>{r.identified=yes;r.key=yes?'29/11/one':'29/11/';return panel.refresh(true);};
       window.discover=()=>{b.radiators.push({...r,key:'29/12/two',name:'New TRV',mode:4});return panel.refresh(true)};
       document.body.append(panel);
@@ -96,6 +97,16 @@ with sync_playwright() as playwright:
     ).to_have_attribute("href", "/config/devices/device/trv-id")
     expect(page.get_by_text("-64 dBm", exact=True)).to_be_visible()
     expect(page.get_by_text("Calibrated", exact=True)).to_be_visible()
+    page.evaluate("linkStatus(false)")
+    expect(page.get_by_text("Last TRV Bluetooth poll", exact=True)).to_be_visible()
+    expect(
+        page.get_by_text("Securing the bonded link · failed (code 23) · 10 s ago")
+    ).to_be_visible()
+    expect(
+        page.get_by_text("Lookup failed · no NAT64 route advertised on Thread")
+    ).to_be_visible()
+    page.evaluate("linkStatus(true)")
+    expect(page.get_by_text("Last TRV Bluetooth poll", exact=True)).to_have_count(0)
     page.locator("summary").filter(has_text="TRV firmware").click()
     page.get_by_role("button", name="Check TRV firmware").click()
     expect(page.get_by_text("Shelly’s current TRV build", exact=False)).to_contain_text(

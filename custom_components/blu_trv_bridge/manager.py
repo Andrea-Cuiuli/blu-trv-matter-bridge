@@ -335,7 +335,7 @@ class Manager:
                     cached[2].get((ep, endpoint_uid(a, ep)))
                     if cached
                     and cached[0] is n.node_data
-                    and state
+                    and n.available
                     and self.client.connection.connected
                     and monotonic() < cached[1] + 5
                     else None
@@ -365,6 +365,13 @@ class Manager:
                         identified=bool(endpoint_uid(a, ep)) and ep in n.endpoints,
                         available=state and self.client.connection.connected,
                         maintenance=self.supports_maintenance(n),
+                        ble_poll={
+                            "step": diag.poll[0],
+                            "result": diag.poll[1],
+                            "age": max(0, int(monotonic() - diag.poll[2])),
+                        }
+                        if diag and diag.poll
+                        else None,
                         staging_phase=offers[1].phase
                         if offers and offers[0] is n.node_data
                         else None,
@@ -379,7 +386,7 @@ class Manager:
                         trv_update_percent=offer[2] if offer else None,
                         **(
                             diag.readings(monotonic())
-                            if diag
+                            if diag and state
                             else {
                                 "calibrated": None,
                                 "errors": None,

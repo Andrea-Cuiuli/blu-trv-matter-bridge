@@ -47,6 +47,8 @@ def parse_receipts(response):
             "clock",
             "resolving",
             "dns",
+            "dns_no_nat64",
+            "thread_wait",
             "catalogue",
             "catalogue_error",
             "version",

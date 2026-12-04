@@ -6,6 +6,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -19,6 +20,7 @@ from matter_server.common.models import MatterNodeData, UpdateSource
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from custom_components import blu_trv_bridge as integration
+from custom_components.blu_trv_bridge.maintenance import Diagnostic
 from custom_components.blu_trv_bridge.manager import PRODUCT, Manager
 from custom_components.blu_trv_bridge.ota import validate
 
@@ -128,7 +130,33 @@ async def test():
             live.update_attribute("11/129/6", 19)
             assert manager.snapshot()["bridges"][0]["radiators"][0]["position"] == 19
             live.update_attribute("11/57/17", False)
-            assert manager.snapshot()["bridges"][0]["radiators"][0]["position"] is None
+            now_mono = monotonic()
+            diag_key = manager.diagnostic_key(live)
+            manager.diagnostics[diag_key] = (
+                live.node_data,
+                now_mono + 20,
+                {
+                    (11, uid): Diagnostic(
+                        1,
+                        0,
+                        -62,
+                        now_mono + 30,
+                        now_mono + 30,
+                        0,
+                        ("security", 23, now_mono - 10),
+                    )
+                },
+            )
+            unavailable = manager.snapshot()["bridges"][0]["radiators"][0]
+            assert unavailable["position"] is None and unavailable["rssi"] is None
+            assert unavailable["ble_poll"] == {
+                "step": "security",
+                "result": 23,
+                "age": 10,
+            }
+            live.node_data.available = False
+            assert manager.snapshot()["bridges"][0]["radiators"][0]["ble_poll"] is None
+            del manager.diagnostics[diag_key]
             client.get_nodes.return_value = [bridge, sensor, unrelated]
             # Read an older, partial interview against a live aggregator inventory.
             sparse = dict(attrs)

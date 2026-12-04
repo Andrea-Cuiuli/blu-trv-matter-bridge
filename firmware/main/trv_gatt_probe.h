@@ -6,7 +6,13 @@
 #include <cstddef>
 enum class TrvMaintenance { calibrate, regulated, valve_only };
 bool queue_trv_maintenance(size_t slot, const bridge::EnrollmentId &id, TrvMaintenance command);
-bool queue_position_read(size_t slot);
+bool queue_position_read(size_t slot, const bridge::EnrollmentId &id);
+struct TrvPollTrace {
+    const char *step = "waiting";
+    int result = -1;
+    uint64_t observed_ms = 0;
+};
+TrvPollTrace trv_poll_trace(size_t slot, const bridge::EnrollmentId &id);
 CommandAdmission queue_matter_position(size_t slot, const bridge::EnrollmentId &id, uint8_t expected,
                                        uint8_t target);
 bool queue_matter_setpoint(size_t slot, const bridge::EnrollmentId &id, const bridge::TrvClimate &observed,

@@ -90,6 +90,11 @@ struct Snapshot {
     std::optional<int> firmware_result;
 };
 Snapshot snapshot;
+struct PollRecord {
+    bridge::EnrollmentId id{};
+    TrvPollTrace trace;
+};
+std::array<PollRecord, bridge::Enrollment::capacity> polls;
 std::optional<Snapshot> last_setpoint;
 std::array<std::optional<Snapshot>, 2> position_history; // newest completed command first
 portMUX_TYPE snapshot_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -164,7 +169,17 @@ bool secure_peer() {
     return true;
 }
 
+// The host task owns the admitted operation. Keep its automatic read result after the link closes.
+void poll_step(const char *step) {
+    if (operation != Operation::position)
+        return;
+    portENTER_CRITICAL(&snapshot_lock);
+    polls[selected_slot].trace = {step, -1, uint64_t(esp_timer_get_time() / 1000)};
+    portEXIT_CRITICAL(&snapshot_lock);
+}
 void phase(Phase value) {
+    if (value != Phase::disconnecting)
+        poll_step(phases[size_t(value)]);
     portENTER_CRITICAL(&snapshot_lock);
     snapshot.phase = value;
     portEXIT_CRITICAL(&snapshot_lock);
@@ -197,6 +212,11 @@ void finish(int result) {
     }
     connection = BLE_HS_CONN_HANDLE_NONE;
     portENTER_CRITICAL(&snapshot_lock);
+    if (operation == Operation::position) {
+        auto &trace = polls[selected_slot].trace;
+        trace.result = result;
+        trace.observed_ms = uint64_t(esp_timer_get_time() / 1000);
+    }
     snapshot.phase = Phase::done;
     snapshot.result = result;
     snapshot.elapsed_ms = uint64_t(esp_timer_get_time() / 1000) - started_ms;
@@ -873,11 +893,19 @@ bool existing_connection() {
 }
 void start_probe(ble_npl_event *) {
     started_ms = esp_timer_get_time() / 1000;
-    if (ble_diagnostic_scan_active() || ble_gap_disc_active() || ble_gap_adv_active() ||
-        ble_gap_conn_active() || existing_connection()) {
+    const char *busy = nullptr;
+    if (ble_diagnostic_scan_active() || ble_gap_disc_active())
+        busy = "scanning";
+    else if (ble_gap_adv_active())
+        busy = "advertising";
+    else if (ble_gap_conn_active() || existing_connection())
+        busy = "link_busy";
+    if (busy) {
+        poll_step(busy);
         finish(BLE_HS_EBUSY);
         return;
     }
+    poll_step("binding");
     // Matter generates a random static commissioning address on boot. This SDK
     // prefers that address in infer_auto(), which invalidates downstream bonds
     // on reboot. Select the controller's public identity only for bonded GATT.
@@ -908,6 +936,7 @@ void start_probe(ble_npl_event *) {
             return;
         }
         if ((operation == Operation::matter_position || operation == Operation::matter_setpoint ||
+             operation == Operation::position ||
              (operation == Operation::room || maintenance(operation) || operation == Operation::update)) &&
             binding.identity != requested_identity) {
             finish(BLE_HS_ENOENT);
@@ -973,6 +1002,7 @@ void start_probe(ble_npl_event *) {
             peer.type = binding.address_type;
             std::copy(binding.address.begin(), binding.address.end(), peer.val);
             if (!peer_has_key(peer)) {
+                poll_step("local_key");
                 finish(BLE_HS_EAUTHEN);
                 return;
             }
@@ -1149,6 +1179,8 @@ CommandAdmission queue_operation(Operation selected_operation, size_t slot, cons
     snapshot = {};
     snapshot.status.fill(-1);
     snapshot.phase = Phase::queued;
+    if (selected_operation == Operation::position)
+        polls[slot] = {identity, {"queued", -1, uint64_t(esp_timer_get_time() / 1000)}};
     snapshot.operation = selected_operation;
     snapshot.expected =
         selected_operation == Operation::matter_setpoint ? setpoint.expected : request.expected;
@@ -1321,9 +1353,25 @@ bool queue_trv_firmware_update(size_t slot, const bridge::EnrollmentId &id,
            queue_operation(Operation::update, slot, {}, {}, id, {}, {}, package, installed) ==
                CommandAdmission::accepted;
 }
-bool queue_position_read(size_t slot) {
-    return slot < bridge::Enrollment::capacity &&
-           queue_operation(Operation::position, slot, {}) == CommandAdmission::accepted;
+TrvPollTrace trv_poll_trace(size_t slot, const bridge::EnrollmentId &id) {
+    portENTER_CRITICAL(&snapshot_lock);
+    auto value = slot < polls.size() && polls[slot].id == id ? polls[slot].trace : TrvPollTrace{};
+    portEXIT_CRITICAL(&snapshot_lock);
+    return value;
+}
+bool queue_position_read(size_t slot, const bridge::EnrollmentId &id) {
+    if (slot >= polls.size())
+        return false;
+    auto admission = queue_operation(Operation::position, slot, {}, {}, id);
+    if (admission == CommandAdmission::accepted)
+        return true;
+    portENTER_CRITICAL(&snapshot_lock);
+    auto &record = polls[slot];
+    // Preserve the phase and age of a read that is still in flight for this TRV.
+    if (!(record.id == id && record.trace.observed_ms && record.trace.result == -1))
+        record = {id, {admission_names[size_t(admission)], -2, uint64_t(esp_timer_get_time() / 1000)}};
+    portEXIT_CRITICAL(&snapshot_lock);
+    return false;
 }
 
 CommandAdmission queue_matter_position(size_t slot, const bridge::EnrollmentId &id, uint8_t expected,

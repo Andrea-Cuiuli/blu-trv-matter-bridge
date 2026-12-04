@@ -166,10 +166,22 @@ class BridgePanel extends HTMLElement {
           ["Regulator sensor",r.remote == null ? "Unknown" : (r.remote & 1 ? "External" : "Internal")],
           ["Regulator reading",pretty(r.regulator," °C")],["Valve fault",r.fault == null ? "Unknown" : r.fault ? "Problem" : "Clear"],
           ["TRV firmware",pretty(r.firmware)],["Last HA report",r.last_report ? new Date(r.last_report).toLocaleTimeString() : "Unknown"]];
+        if (r.ble_poll && !r.available) {
+          const {step,result,age} = r.ble_poll;
+          const label = {waiting:"Waiting for first poll",queued:"Queued",connecting:"Connecting to TRV",security:"Securing the bonded link",
+            services:"Discovering GATT services",reading:"Reading TRV attributes",configuring:"Checking TRV settings",
+            binding:"Checking enrollment",local_key:"Checking stored bond",scanning:"Radio scanning",
+            advertising:"Radio advertising",link_busy:"Radio connection busy",ble_scan:"Scanner busy",
+            ble_unsynced:"Bluetooth host not ready",ble_busy:"Bluetooth busy",invalid:"Poll rejected"}[step] || step;
+          const outcome = result > 0 ? "failed (code "+result+")" : result === 0 ? "completed" : result === -2 ? "poll deferred" : "pending";
+          readings.push(["Last TRV Bluetooth poll",step === "waiting" ? label : label+" · "+outcome+" · "+age+" s ago"]);
+        }
         if (r.staging_phase) {
           const phase = {
-            waiting:"Waiting for an enrolled TRV", clock:"Waiting for the Home Assistant clock",
-            resolving:"Finding Shelly’s server", dns:"Check the Thread border router’s DNS and NAT64 route",
+            waiting:b.version >= 13 ? "Waiting for a fresh TRV reading" : "Waiting for an enrolled TRV", clock:"Waiting for the Home Assistant clock",
+            resolving:"Finding Shelly’s server", dns:"Could not resolve Shelly’s firmware server",
+            thread_wait:"Waiting for the Thread interface",
+            dns_no_nat64:"Lookup failed · no NAT64 route advertised on Thread",
             catalogue:"Checking Shelly’s catalogue", catalogue_error:"Could not read the catalogue over HTTPS",
             version:"Catalogue version did not advance", downloading:"Downloading the model image",
             memory:"Insufficient bridge PSRAM", download_error:"Firmware download incomplete",

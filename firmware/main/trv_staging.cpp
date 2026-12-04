@@ -16,6 +16,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <openthread/dns_client.h>
+#include <openthread/netdata.h>
 #include <openthread/thread.h>
 #include <psa/crypto.h>
 
@@ -41,12 +42,18 @@ void resolved(otError error, const otDnsAddressResponse *response, void *ctx) {
         otIp6AddressToString(&address, result.address, sizeof(result.address));
     xTaskNotifyGive(result.waiter);
 }
-bool resolve(Resolution &result) {
+const char *resolve(Resolution &result) {
     if (!esp_openthread_lock_acquire(pdMS_TO_TICKS(1000)))
-        return false;
+        return "thread_wait";
     auto *ot = esp_openthread_get_instance();
     bool started = false;
-    if (ot && otThreadGetDeviceRole(ot) >= OT_DEVICE_ROLE_CHILD) {
+    bool attached = ot && otThreadGetDeviceRole(ot) >= OT_DEVICE_ROLE_CHILD;
+    bool nat64 = false;
+    if (attached) {
+        otNetworkDataIterator it = OT_NETWORK_DATA_ITERATOR_INIT;
+        otExternalRouteConfig route{};
+        while (otNetDataGetNextRoute(ot, &it, &route) == OT_ERROR_NONE)
+            nat64 |= route.mNat64;
         auto cfg = *otDnsClientGetDefaultConfig(ot);
         cfg.mNat64Mode = OT_DNS_NAT64_ALLOW;
         cfg.mResponseTimeout = 4000;
@@ -57,7 +64,11 @@ bool resolve(Resolution &result) {
     if (started)
         ulTaskNotifyTake(pdTRUE,
                          portMAX_DELAY); // OpenThread completes the bounded query, including failures.
-    return result.address[0];
+    if (result.address[0])
+        return nullptr;
+    if (!attached)
+        return "thread_wait";
+    return nat64 ? "dns" : "dns_no_nat64";
 }
 
 template <typename Append> bool download(const char *address, const char *path, size_t limit, Append append) {
@@ -161,8 +172,8 @@ bool stage() {
     }
     phase = "resolving";
     Resolution dns{xTaskGetCurrentTaskHandle()};
-    if (!resolve(dns)) {
-        phase = "dns";
+    if (const char *error = resolve(dns)) {
+        phase = error;
         return false;
     }
     phase = "catalogue";

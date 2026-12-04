@@ -5,6 +5,25 @@ import base64
 import re
 from dataclasses import dataclass
 
+POLL_STEPS = {
+    "waiting",
+    "queued",
+    "connecting",
+    "security",
+    "services",
+    "reading",
+    "configuring",
+    "binding",
+    "local_key",
+    "scanning",
+    "advertising",
+    "link_busy",
+    "ble_scan",
+    "ble_unsynced",
+    "ble_busy",
+    "invalid",
+}
+
 
 @dataclass(frozen=True)
 class Diagnostic:
@@ -14,6 +33,7 @@ class Diagnostic:
     health_until: float
     signal_until: float
     receipt: int
+    poll: tuple[str, int, float] | None = None
 
     def readings(self, now):
         return {
@@ -49,12 +69,30 @@ def diagnostic_lines(response):
 
 def parse_log(response, now):
     lines = diagnostic_lines(response)
-    if not 1 <= len(lines) <= 5 or lines[0] != "BLU TRV diagnostics v1":
+    if not 1 <= len(lines) <= 5 or lines[0] not in (
+        "BLU TRV diagnostics v1",
+        "BLU TRV diagnostics v2",
+    ):
         raise ValueError("Unrecognized TRV diagnostic log.")
     rows = {}
     endpoints = set()
     for line in lines[1:]:
-        ep, uid, cal, errors, signal, health_ms, signal_ms, receipt = line.split()
+        fields = line.split()
+        poll = None
+        if lines[0] == "BLU TRV diagnostics v2":
+            if len(fields) != 11:
+                raise ValueError("Invalid TRV link record.")
+            step, result, age = fields[8:]
+            result, age = int(result), int(age)
+            if (
+                step not in POLL_STEPS
+                or not -2 <= result <= 65535
+                or not 0 <= age <= 65535
+            ):
+                raise ValueError("Invalid TRV link observation.")
+            poll = (step, result, now - age)
+            fields = fields[:8]
+        ep, uid, cal, errors, signal, health_ms, signal_ms, receipt = fields
         ep, cal, errors, signal, health_ms, signal_ms, receipt = map(
             int, (ep, cal, errors, signal, health_ms, signal_ms, receipt)
         )
@@ -72,7 +110,13 @@ def parse_log(response, now):
             raise ValueError("Invalid TRV diagnostic record.")
         endpoints.add(ep)
         rows[ep, uid] = Diagnostic(
-            cal, errors, signal, now + health_ms / 1000, now + signal_ms / 1000, receipt
+            cal,
+            errors,
+            signal,
+            now + health_ms / 1000,
+            now + signal_ms / 1000,
+            receipt,
+            poll,
         )
     return rows
 

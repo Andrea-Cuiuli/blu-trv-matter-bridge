@@ -591,19 +591,20 @@ uint16_t allocate_update_action() {
     return id;
 }
 void refresh_staging() {
-    bool enrolled = false;
+    bool reachable = false;
     for (size_t i = 0; i < capacity; ++i) {
         const auto &d = devices[i];
         if (d.ep == chip::kInvalidEndpointId)
             continue;
-        enrolled = true;
+        const auto feed = get_feed(i);
+        reachable |= feed.binding == d.identity &&
+                     feed.sample.current(d.identity, esp_timer_get_time() / 1000, stale_ms).has_value();
         const auto state = trv_update::status(i, d.identity).state;
         if (state >= trv_update::State::checking && state <= trv_update::State::confirming)
             return;
     }
-    if (!enrolled)
-        return;
-    trv_staging::poll();
+    if (reachable && !trv_gatt_probe_active())
+        trv_staging::poll();
     auto package = trv_staging::current();
     if (staged != package) {
         staged = package;
@@ -679,14 +680,14 @@ void publish_trv_positions() {
         }
         if (bound && trv_update::status(i, d.identity).state == trv_update::State::confirming &&
             now >= d.next_poll) {
-            d.next_poll = now + (queue_position_read(i) ? 10000 : 2000);
+            d.next_poll = now + (queue_position_read(i, d.identity) ? 10000 : 2000);
         } else if (bound && feed.calibration_read_due && now >= feed.calibration_read_due &&
                    now >= d.next_poll) {
-            d.next_poll = now + (queue_position_read(i) ? 15000 : 2000);
+            d.next_poll = now + (queue_position_read(i, d.identity) ? 15000 : 2000);
         } else if (bound && now >= d.next_poll &&
                    (!level || now - feed.sample.observed_ms >= poll_ms || !feed.sensor_attempt_ms ||
                     now - feed.sensor_attempt_ms >= poll_ms || now - feed.climate_ms >= poll_ms)) {
-            d.next_poll = now + (queue_position_read(i) ? 60000 : 5000);
+            d.next_poll = now + (queue_position_read(i, d.identity) ? 60000 : 5000);
         }
     }
 }
@@ -807,7 +808,7 @@ void finish_calibration_request(size_t slot, const bridge::EnrollmentId &id, boo
 
 size_t format_trv_diagnostics(char *buffer, size_t size) {
     const uint64_t now = esp_timer_get_time() / 1000;
-    size_t used = snprintf(buffer, size, "BLU TRV diagnostics v1\n");
+    size_t used = snprintf(buffer, size, "BLU TRV diagnostics v2\n");
     if (used >= size)
         return 0;
     for (size_t i = 0; i < capacity; ++i) {
@@ -820,12 +821,18 @@ size_t format_trv_diagnostics(char *buffer, size_t size) {
         const bool health = current && f.health.fresh(now, stale_ms) && !f.calibration_read_due;
         const auto rssi = current ? bridge::current_ble_rssi(f.link_rssi, f.sensor_attempt_ms, now, stale_ms)
                                   : std::nullopt;
-        int n = snprintf(
-            buffer + used, size - used, "%u %s %d %d %d %u %u %u\n", unsigned(d.ep),
-            enrollment_uid(d.identity).data(), health ? f.health.calibration.value_or(-1) : -1,
-            health ? f.health.errors.value_or(-1) : -1, int(rssi.value_or(bridge::ble_rssi_unavailable)),
-            health ? unsigned(stale_ms - (now - f.health.observed_ms)) : 0,
-            rssi ? unsigned(stale_ms - (now - f.sensor_attempt_ms)) : 0, unsigned(f.calibration_receipt));
+        const auto trace = trv_poll_trace(i, d.identity);
+        const auto age =
+            trace.observed_ms
+                ? std::min<uint64_t>((now >= trace.observed_ms ? now - trace.observed_ms : 0) / 1000, 65535)
+                : 0;
+        int n = snprintf(buffer + used, size - used, "%u %s %d %d %d %u %u %u %s %d %u\n", unsigned(d.ep),
+                         enrollment_uid(d.identity).data(), health ? f.health.calibration.value_or(-1) : -1,
+                         health ? f.health.errors.value_or(-1) : -1,
+                         int(rssi.value_or(bridge::ble_rssi_unavailable)),
+                         health ? unsigned(stale_ms - (now - f.health.observed_ms)) : 0,
+                         rssi ? unsigned(stale_ms - (now - f.sensor_attempt_ms)) : 0,
+                         unsigned(f.calibration_receipt), trace.step, trace.result, unsigned(age));
         if (n < 0 || size_t(n) >= size - used)
             return 0;
         used += size_t(n);

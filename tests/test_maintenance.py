@@ -12,8 +12,10 @@ from maintenance import has_calibration, parse_log
 UID = "ab" * 16
 
 
-def response(*rows):
-    data = ("BLU TRV diagnostics v1\n" + "".join(row + "\n" for row in rows)).encode()
+def response(*rows, version=1):
+    data = (
+        f"BLU TRV diagnostics v{version}\n" + "".join(row + "\n" for row in rows)
+    ).encode()
     return {"status": 0, "logContent": base64.b64encode(data).decode()}
 
 
@@ -31,6 +33,35 @@ class MaintenanceTest(unittest.TestCase):
         self.assertEqual(trv.readings(50.15)["rssi"], -62)
         self.assertIsNone(trv.readings(50.21)["rssi"])
         self.assertIsNone(rows[17, UID].readings(50)["rssi"])
+        self.assertIsNone(trv.poll)
+
+    def test_four_full_link_records_fit_the_matter_log(self):
+        rows = [
+            f"{ep} {UID} -1 65535 -127 630000 630000 5 configuring 65535 65535"
+            for ep in range(65530, 65534)
+        ]
+        report = response(*rows, version=2)
+        self.assertLess(len(base64.b64decode(report["logContent"])), 400)
+        records = parse_log(report, 70000)
+        self.assertEqual(len(records), 4)
+        self.assertEqual(records[65533, UID].poll, ("configuring", 65535, 4465))
+
+    def test_unavailable_valve_retains_bonded_poll_result(self):
+        row = f"11 {UID} -1 -1 127 0 0 0"
+        report = parse_log(response(row + " security 23 10", version=2), 50)
+        self.assertEqual(report[11, UID].poll, ("security", 23, 40))
+        self.assertIsNone(report[11, UID].readings(50)["rssi"])
+        for suffix in (
+            "",
+            " unexpected 0 0",
+            " reading -3 0",
+            " reading 0 -1",
+            " reading 65536 0",
+            " reading 0 65536",
+            " waiting -1 0 extra",
+        ):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                parse_log(response(row + suffix, version=2), 50)
 
     def test_rejects_malformed_and_ambiguous_reports(self):
         row = f"11 {UID} 1 0 -43 100 100 0"
