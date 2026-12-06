@@ -51,9 +51,9 @@ with sync_playwright() as playwright:
         if(action==='source') return source;
         if(action==='assign') {source=args.sensor?[args.sensor]:[];return {targets:source,cleanup_pending:false};}
         if(action==='releases') return {build:'20261118-081429/v1.5.2@1cf4e423',published:'1.5.2',verified_digest:'ab'.repeat(32)};
-        if(action==='name') Object.assign(r,{name:args.name,area:args.area});
-        if(action==='shelly_connect') Object.assign(r,{shelly_port:30200,shelly_device:"stock-shelly-device"});
-        if(action==='shelly_disconnect') Object.assign(r,{shelly_port:null,shelly_device:null});
+        if(action==='name') Object.assign(r,args);
+        if(action==='shelly_connect') Object.assign(r,{shelly_port:30200,shelly_device:"stock-shelly-device",shelly_name:"TRV (Shelly compatibility)"});
+        if(action==='shelly_disconnect') Object.assign(r,{shelly_port:null,shelly_device:null,shelly_name:null});
         if(action==='check') return {version:2,name:'0.2.0'};
         if(action==='install') b.requested = {version:2,name:'0.2.0'};
         if(action==='s3_update_status') return {build:b.version,state:1,possible:b.ready,progress:null,history:"available",events:[
@@ -145,7 +145,19 @@ with sync_playwright() as playwright:
     expect(page.get_by_role("link", name="Open Shelly TRV device")).to_have_attribute(
         "href", "/config/devices/device/stock-shelly-device"
     )
+    page.get_by_text("Device names and room", exact=True).click()
+    compatible = page.get_by_label("Shelly-compatible TRV name", exact=True)
+    expect(compatible).to_have_value("TRV (Shelly compatibility)")
+    compatible.fill("Bathroom heating")
+    page.get_by_role("button", name="Save changes").click()
+    expect(compatible).to_have_value("Bathroom heating")
+    expect(page.get_by_label("Matter TRV name")).to_have_value("TRV")
+    assert (
+        page.evaluate("JSON.stringify(calls.filter(x=>x[0]==='name').at(-1)[2])")
+        == '{"shelly_name":"Bathroom heating"}'
+    )
     page.get_by_role("button", name="Stop Shelly compatibility").click()
+    expect(compatible).to_have_count(0)
     expect(
         page.get_by_role("button", name="Connect to Shelly integration")
     ).to_be_visible()
@@ -156,10 +168,9 @@ with sync_playwright() as playwright:
     page.get_by_label("Temperature source").select_option("")
     page.get_by_text("Apply source", exact=True).click()
     expect(page.get_by_text("Assigned: Internal sensor", exact=True)).to_be_visible()
-    page.get_by_text("Name and room", exact=True).click()
-    page.get_by_label("Name", exact=True).fill("Bath TRV")
-    page.get_by_label("Room", exact=True).select_option("bath")
-    page.get_by_role("button", name="Save", exact=True).click()
+    page.get_by_label("Matter TRV name").fill("Bath TRV")
+    page.get_by_label("Matter TRV room").select_option("bath")
+    page.get_by_role("button", name="Save changes").click()
     expect(page.get_by_role("heading", name="Bath TRV · Bathroom")).to_be_visible()
     page.get_by_role("button", name="Add a TRV", exact=True).click()
     page.get_by_label("Control mode").select_option("4")

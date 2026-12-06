@@ -135,6 +135,42 @@ class Manager:
             "device": device.id if device else None,
         }
 
+    def update_device_names(self, key, device, data):
+        """Validate all edits before changing either HA device."""
+
+        def name(field):
+            value = data[field]
+            if not isinstance(value, str) or not 1 <= len(value.strip()) <= 80:
+                raise ValueError("Enter a device name between 1 and 80 characters.")
+            return value.strip()
+
+        registry = dr.async_get(self.hass)
+        changes = {}
+        if "name" in data:
+            changes["name_by_user"] = name("name")
+        if "area" in data:
+            area = data["area"]
+            if area not in ("", None) and (
+                not isinstance(area, str)
+                or not ar.async_get(self.hass).async_get_area(area)
+            ):
+                raise ValueError("Choose an existing room.")
+            changes["area_id"] = area or None
+        compatible_device = None
+        if "shelly_name" in data:
+            compatible_name = name("shelly_name")
+            compatible_device = self.compatibility.trv_device(
+                self.compatibility.identity(key)
+            )
+            if compatible_device is None:
+                raise ValueError("Connect this TRV to the Shelly integration first.")
+        if changes:
+            registry.async_update_device(device.id, **changes)
+        if compatible_device:
+            registry.async_update_device(
+                compatible_device.id, name_by_user=compatible_name
+            )
+
     @staticmethod
     def reported(node, attrs, ep, cluster, attribute):
         path = f"{ep}/{cluster}/{attribute}"
@@ -731,17 +767,7 @@ class Manager:
                     "Re-interview the parent device in Home Assistant first."
                 )
             if action == "name":
-                name = data["name"].strip()
-                area = data["area"] or None
-                if (
-                    not 1 <= len(name) <= 80
-                    or area
-                    and not ar.async_get(self.hass).async_get_area(area)
-                ):
-                    raise ValueError("Choose a TRV name and an existing area.")
-                dr.async_get(self.hass).async_update_device(
-                    device.id, name_by_user=name, area_id=area
-                )
+                self.update_device_names(key, device, data)
                 return
             if (
                 not node.available

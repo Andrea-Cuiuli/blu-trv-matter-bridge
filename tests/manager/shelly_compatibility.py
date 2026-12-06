@@ -320,9 +320,39 @@ async def test():
                 assert row["shelly_device"] == climate.device_id
                 area = ar.async_get(hass).async_get_or_create("Test bathroom")
                 dr.async_get(hass).async_update_device(
-                    climate.device_id, name_by_user="Bathroom TRV", area_id=area.id
+                    climate.device_id, area_id=area.id
+                )
+                for bad_edit in (
+                    {"name": "Changed", "shelly_name": " "},
+                    {"name": "Changed", "shelly_name": "x" * 81},
+                    {"shelly_name": "Changed", "area": "missing-room"},
+                ):
+                    try:
+                        await manager.command("name", trv_key, bad_edit)
+                    except ValueError:
+                        pass
+                    else:
+                        raise AssertionError("Invalid name or area accepted")
+                registry = dr.async_get(hass)
+                assert registry.async_get(device.id).name_by_user is None
+                assert registry.async_get(climate.device_id).name_by_user is None
+                await manager.command(
+                    "name", trv_key, {"name": "Bathroom Matter", "area": area.id}
+                )
+                await manager.command(
+                    "name", trv_key, {"shelly_name": " Bathroom TRV "}
+                )
+                assert registry.async_get(device.id).area_id == area.id
+                assert registry.async_get(second_device.id).name_by_user is None
+                assert (
+                    registry.async_get(
+                        registry.async_get(climate.device_id).via_device_id
+                    ).name_by_user
+                    is None
                 )
                 await compatibility.refresh()
+                assert compatibility.rows[identity]["name"] == "Bathroom Matter"
+                assert compatibility.rows[identity]["shelly_name"] == "Bathroom TRV"
                 await until(
                     lambda: entries.async_get(update).device_id == climate.device_id
                 )
@@ -576,9 +606,26 @@ async def test():
                 assert float(hass.states.get(alias.entity_id).state) == 0
                 assert float(hass.states.get(number.entity_id).state) == 0
                 assert entries.async_get(number.entity_id).unique_id == number.unique_id
+                assert (
+                    entries.async_get(climate.entity_id).unique_id == climate.unique_id
+                )
+                assert entries.async_get(matter.entity_id).unique_id == matter.unique_id
+                assert compatibility.rows[identity]["shelly_name"] == "Bathroom TRV"
+                assert compatibility.rows[identity]["name"] == "Bathroom Matter"
                 assert entries.async_get(update).device_id == climate.device_id
                 await compatibility.disconnect(trv_key)
                 assert identity not in compatibility.endpoints
+                try:
+                    await hass.data[DOMAIN].command(
+                        "name",
+                        trv_key,
+                        {"name": "Changed", "shelly_name": "Disconnected"},
+                    )
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("Disconnected child accepted a rename")
+                assert registry.async_get(device.id).name_by_user == "Bathroom Matter"
                 await compatibility.refresh()
                 await until(lambda: entries.async_get(update).device_id == device.id)
                 await compatibility.connect(trv_key)

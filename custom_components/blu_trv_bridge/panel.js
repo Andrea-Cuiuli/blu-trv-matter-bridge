@@ -94,7 +94,7 @@ class BridgePanel extends HTMLElement {
         await this.call("interview", guide.bridge);
       }
       // Update readings without replacing a file picker or a form the user is editing.
-      const signature = JSON.stringify([data.bridges.map(b => [b.key,b.name,b.version,b.pairing_modes,b.radiators.map(r => [r.key,r.device,r.name,r.area,r.identified,r.shelly_port,r.shelly_device,r.valve_only_ready,r.mode,r.available])]),
+      const signature = JSON.stringify([data.bridges.map(b => [b.key,b.name,b.version,b.pairing_modes,b.radiators.map(r => [r.key,r.device,r.name,r.area,r.identified,r.shelly_port,r.shelly_device,r.shelly_name,r.valve_only_ready,r.mode,r.available])]),
         data.sensors.map(s => [s.key,s.name,s.area]),data.areas]);
       if (force || this.signature !== signature || (this.enrolling && !this.editing())) {
         this.signature = signature;
@@ -290,10 +290,22 @@ class BridgePanel extends HTMLElement {
       calibrate.disabled = change.disabled = !r.available;
       maintenance.append(change,calibrate);
     }
-    const naming = this.details(panel,"Name and room",r.key+"/name");
-    const name = field(naming,"Name",element("input")); name.value = r.name; name.maxLength=80;
-    const room = field(naming,"Room",select([["","No room"],...Object.entries(this.data.areas)], r.area || ""));
-    naming.append(button("Save", () => this.run(() => this.call("name",r.key,{name:name.value,area:room.value}),"TRV saved.")));
+    const naming = this.details(panel,"Device names and room",r.key+"/name");
+    const name = field(naming,"Matter TRV name",element("input")); name.value = r.name; name.maxLength=80;
+    const room = field(naming,"Matter TRV room",select([["","No room"],...Object.entries(this.data.areas)], r.area || ""));
+    let compatibleName;
+    if (r.shelly_device) {
+      compatibleName = field(naming,"Shelly-compatible TRV name",element("input"));
+      compatibleName.value = r.shelly_name || "";
+      compatibleName.maxLength = 80;
+    }
+    naming.append(button("Save changes", () => {
+      const changes = {};
+      if (name.value !== r.name) changes.name = name.value;
+      if (room.value !== (r.area || "")) changes.area = room.value;
+      if (compatibleName && compatibleName.value !== (r.shelly_name || "")) changes.shelly_name = compatibleName.value;
+      this.run(() => this.call("name",r.key,changes),"TRV details saved.");
+    }));
     this.sensor(panel,r);
     this.shelly(panel,r);
     const update = this.details(panel,"TRV firmware",r.key+"/update");
@@ -329,7 +341,7 @@ class BridgePanel extends HTMLElement {
     }
     if (r.shelly_device) compatibility.append(link("Open Shelly TRV device","/config/devices/device/"+r.shelly_device));
     if (r.shelly_port) {
-      compatibility.append(element("p","In Better Thermostat, select the climate device ending in (Shelly compatibility) and use your valve-position controller. Local Shelly address: 127.0.0.1, port "+r.shelly_port+"."),
+      compatibility.append(element("p","In Better Thermostat, select the climate entity from "+(r.shelly_name || "the Shelly-compatible TRV")+" and use your valve-position controller. Local Shelly address: 127.0.0.1, port "+r.shelly_port+"."),
         button("Stop Shelly compatibility",()=>this.run(()=>this.call("shelly_disconnect",r.key),
           "Compatibility stopped. You can remove its entry from the Shelly integration.")));
     }

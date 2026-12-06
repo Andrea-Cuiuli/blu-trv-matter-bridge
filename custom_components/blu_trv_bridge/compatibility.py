@@ -53,21 +53,25 @@ class Compatibility:
     def identity(self, key):
         return f"{self.manager.client.server_info.compressed_fabric_id}/{key}"
 
-    def describe(self, row):
-        identity = self.identity(row["key"])
-        row["shelly_port"] = self.ports.get(identity)
+    def trv_device(self, identity):
         endpoint = self.endpoints.get(identity)
         if not endpoint:
-            return
+            return None
         entry = self.hass.config_entries.async_entry_for_domain_unique_id(
             "shelly", endpoint.mac
         )
-        if entry and (
-            device := dr.async_get(self.hass).async_get_device_by_identifier(
-                ("shelly", endpoint.addr), entry.entry_id
-            )
-        ):
+        if not entry:
+            return None
+        return dr.async_get(self.hass).async_get_device_by_identifier(
+            ("shelly", endpoint.addr), entry.entry_id
+        )
+
+    def describe(self, row):
+        identity = self.identity(row["key"])
+        row["shelly_port"] = self.ports.get(identity)
+        if device := self.trv_device(identity):
             row["shelly_device"] = device.id
+            row["shelly_name"] = device.name_by_user or device.name
             if row.get("trv_update_build"):
                 for entity in er.async_entries_for_device(
                     er.async_get(self.hass), device.id

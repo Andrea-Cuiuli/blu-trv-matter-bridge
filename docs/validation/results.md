@@ -254,6 +254,15 @@ check has no command-specific freshness timestamp. The local run exercised
 the HA action sequences with controlled states. Live verification requires a
 trace from the installed zone automation and relay. [Migration guide](../home-assistant.md#automation-migration)
 
+On December 6, an installed day-zone trace recorded demand on, the lock assessment
+clear and a relay already confirmed on within the 300-second renewal interval.
+The run ended before a new relay write or timer read. A separate live HA state
+check found that the migrated room's two inputs still pointed to unknown
+entities on its old gateway. The replacement climate reported heat and the
+compatibility number reported 12%. The zone can have demand from another room.
+Verification of this particular TRV's contribution, closure and the relay's
+600-second timer requires a fresh trace after updating the room references.
+
 ## Physical gateway OTA
 
 On December 1 the operator imported the 1,651,793-byte S3 0.3.2 image

@@ -1,7 +1,8 @@
-# Shelly BLU Matter Bridge
+# BLU TRV Bridge
 
-An **experimental**, Apache-2.0 gateway prototype for Shelly BLU TRVs: **Matter over
-Thread upstream, BLE downstream**, on the Espressif ESP32-S3 + ESP32-H2 Main Board.
+An independent, **experimental** Apache-2.0 gateway for Shelly BLU TRVs. It uses
+**Matter over Thread** to reach Home Assistant and **BLE** to communicate with
+the TRVs on the Espressif ESP32-S3 + ESP32-H2 Main Board.
 The prototype includes four simulated TRVs and experimental percentage control for enrolled physical valves. **Full gateway replacement
 remains unvalidated.**
 
