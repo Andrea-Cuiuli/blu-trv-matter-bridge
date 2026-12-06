@@ -63,6 +63,8 @@ For the mounted-device test, record the opening, target, regulation and endpoint
 
 ### Acceptance for everyday updates
 
+The manager 0.10.1 HA Core test drops the first Matter progress reply after an accepted start and the first read of the installed version after transfer. The stock Shelly update entity recovers progress and completes after reading the full target build. The fixture records exactly one start for that install. A missed read does not extend the existing 260-second progress deadline. Interruption of the physical BLE transfer still needs a separate recovery test.
+
 Use the same installed HA manager and S3 firmware to discover and install a subsequent eligible model release. The user should only select the named TRV under **Settings → Updates → Shelly** and confirm. HA or the bridge must acquire and stage the official image at runtime, check applicable hardware, handle a changed or unavailable catalogue, and verify the restarted TRV. Manual imports, a newly compiled S3 application, phone pairing and an original Shelly gateway are outside the everyday workflow. Validate interruption, recovery and availability of other enrolled TRVs before deployment. The local pilot exercises one release pair and still requires its image to be staged at build time.
 
 In the 0.7.0 pilot the HA download verifies the vendor file against the SHA-256 advertised by the S3. The manager discards those downloaded bytes after hashing. The S3 reads its BLE transfer bytes from a file linked into its application, and its advertised target is compiled as the full 1.5.2 build ID. Staging a subsequent release requires a change to the receiver.

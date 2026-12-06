@@ -112,15 +112,25 @@ async def test():
         ota_target = target_build
         staging_phase = None
         runtime_action = 0x8054
+        runtime_install_task = None
+        missed_reads = []
         diagnostic_errors = 0
         calibration = [{"0": 11, "1": "Calibrate TRV", "3": 11, "4": 1}]
 
         async def read(_node_id, paths):
+            if (
+                asyncio.current_task() is runtime_install_task
+                and "11/57/10" in paths
+                and ota_state == 6
+                and "version" not in missed_reads
+            ):
+                missed_reads.append("version")
+                raise TimeoutError("Lost first installed-build reply")
             values = {**attrs, "1/37/0": calibration, "1/37/1": [{"0": 11, "3": [11]}]}
             return {p: values[p] for p in paths if p in values}
 
         async def command(_node_id, ep, request):
-            nonlocal ota_state
+            nonlocal ota_state, runtime_install_task
             if ep == 1 and request.actionID in (0x800B, runtime_action):
                 assert type(request).__name__ == (
                     "StartAction"
@@ -128,9 +138,14 @@ async def test():
                     else "InstantAction"
                 )
                 ota_attempts.append(request.actionID)
+                if request.actionID == runtime_action:
+                    runtime_install_task = asyncio.current_task()
                 ota_state = 4
                 return None
             if ep == 0 and int(request.intent) == 1:
+                if asyncio.current_task() is runtime_install_task and not missed_reads:
+                    missed_reads.append("progress")
+                    raise TimeoutError("Lost first progress reply")
                 if staging_phase:
                     if staging_phase != "ready":
                         content = f"BLU TRV OTA v2 {staging_phase} - -\n"
@@ -750,7 +765,13 @@ async def test():
                         "update", "install", {"entity_id": stock}, blocking=True
                     )
                 )
-                await until(lambda: ota_attempts == [0x800B, runtime_action])
+                await until(
+                    lambda: (
+                        hass.states.get(stock).attributes.get("update_percentage") == 75
+                    )
+                )
+                assert missed_reads == ["progress"]
+                assert ota_attempts == [0x800B, runtime_action]
                 ota_state = 6
                 attrs["11/57/10"] = ota_target
                 node.update_attribute("11/57/10", ota_target)
@@ -761,6 +782,7 @@ async def test():
                     hass.states.get(stock).attributes["installed_version"] == "v1.5.3"
                 )
                 assert image_check.await_count == 2
+                assert missed_reads == ["progress", "version"]
                 checked = await manager.command("releases", trv_key, {})
                 assert checked["verified_digest"] == "cd" * 32
                 assert ota_attempts == [0x800B, runtime_action]

@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 from chip.clusters.Objects import Actions, DiagnosticLogs
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from matter_server.common.errors import NodeNotReady, NodeNotResolving
 
 from .maintenance import diagnostic_lines, has_action
 from .releases import firmware_version, verify_model_image
@@ -211,13 +212,21 @@ async def install(manager, fabric, key, expected, report):
         previous = -1
         while monotonic() < deadline:
             check_identity()
-            record = (await receipts(client, node)).rows.get((ep, uid))
-            if not record or record[0] != target:
-                break
-            _, state, percent, digest, _action = record
-            if digest != row[3]:
-                break
-            if state == TransferState.confirmed and await physical() == target:
+            try:
+                # Allow time for both the receipt and the final firmware read.
+                # Retrying these reads must never send another install command.
+                async with asyncio.timeout(min(12, deadline - monotonic())):
+                    record = (await receipts(client, node)).rows.get((ep, uid))
+                    if not record or record[0] != target or record[3] != row[3]:
+                        break
+                    state, percent = record[1:3]
+                    confirmed = (
+                        state == TransferState.confirmed and await physical() == target
+                    )
+            except (TimeoutError, NodeNotReady, NodeNotResolving):
+                await asyncio.sleep(2)
+                continue
+            if confirmed:
                 await manager.compatibility.refresh()
                 observed = manager.compatibility.rows.get(f"{fabric}/{key}", {})
                 if observed.get("firmware") == target:

@@ -259,9 +259,21 @@ clear and a relay already confirmed on within the 300-second renewal interval.
 The run ended before a new relay write or timer read. A separate live HA state
 check found that the migrated room's two inputs still pointed to unknown
 entities on its old gateway. The replacement climate reported heat and the
-compatibility number reported 12%. The zone can have demand from another room.
-Verification of this particular TRV's contribution, closure and the relay's
-600-second timer requires a fresh trace after updating the room references.
+compatibility number reported 12%. The operator subsequently assigned the original
+entity IDs to the compatibility climate and valve-position number, preserving
+the room and zone configuration.
+
+At 12:00:22 CET, after the rename, the installed automation evaluated the zone
+request as on with no lock blocking it. The migrated room's thermostat reported
+`hvac_action: idle`, which excludes that room from demand in this automation.
+The relay was already confirmed on and renewal was not yet due.
+
+Between 12:03:07 and 12:08:08 CET, 31 read-only `Switch.GetStatus` samples of
+the day-zone relay each reported output on, a 600-second timer and no relay
+errors. The relay's timer start advanced from 12:02:47.73 to 12:08:00.36 CET,
+a renewal after 312.63 seconds during normal operation. This confirms live
+zone lease renewal. An opening and a confirmed closure attributable to the
+migrated TRV during ordinary heating still need a room trace and position history.
 
 ## Physical gateway OTA
 
