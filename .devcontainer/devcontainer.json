@@ -1,5 +1,5 @@
 {
-  "name": "Shelly BLU bridge (experimental)",
+  "name": "BLU TRV Matter Bridge (experimental)",
   "build": {
     "dockerfile": "Dockerfile",
     "context": ".",
@@ -8,6 +8,5 @@
       "ESP_IDF_REV": "051e4c4eb20346e043cdd47bc388fde75ff8af63"
     }
   },
-  "workspaceFolder": "/workspaces/shelly-blu-matter-bridge",
   "remoteUser": "root"
 }

@@ -4,7 +4,7 @@ Only the latest experimental revision is currently maintained. No production sec
 support window is offered. Do not use public issues for vulnerabilities or credentials.
 
 Use this repository's **Security → Report a vulnerability** private reporting flow:
-[private vulnerability reporting](https://github.com/acuiuli/shelly-blu-matter-bridge/security/advisories/new).
+[private vulnerability reporting](https://github.com/Andrea-Cuiuli/blu-trv-matter-bridge/security/advisories/new).
 Include affected revision, hardware/software versions, impact and minimal reproduction,
 with keys and household identifiers removed. If private reporting is unavailable, use
 [GitHub support](https://support.github.com/) to resolve access; do not disclose the

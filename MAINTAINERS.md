@@ -1,6 +1,7 @@
 # Maintainers and governance
 
-Repository owner and initial code owner: [@acuiuli](https://github.com/acuiuli).
+The repository belongs to the [Andrea-Cuiuli organization](https://github.com/Andrea-Cuiuli).
+The initial code owner is [@acuiuli](https://github.com/acuiuli).
 Contributors retain copyright in their work. The maintainer reviews design boundaries,
 DCO checks, tests, dependency changes, reports, releases and security coordination.
 During 0.x the maintainer may push directly to `main`. External contributors use

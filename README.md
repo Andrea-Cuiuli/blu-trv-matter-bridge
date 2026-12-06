@@ -1,8 +1,8 @@
 # BLU TRV Bridge
 
-An independent, **experimental** Apache-2.0 gateway for Shelly BLU TRVs. It uses
-**Matter over Thread** to reach Home Assistant and **BLE** to communicate with
-the TRVs on the Espressif ESP32-S3 + ESP32-H2 Main Board.
+An independent, **experimental** Apache-2.0 Matter bridge for Shelly BLU TRVs on the
+Espressif ESP32-S3 + ESP32-H2 Main Board. The board communicates with each TRV over
+**BLE** and exposes it as a separate endpoint to Home Assistant over **Matter over Thread**.
 The prototype includes four simulated TRVs and experimental percentage control for enrolled physical valves. **Full gateway replacement
 remains unvalidated.**
 
@@ -103,7 +103,7 @@ must be reviewed together when upgrading.
 - [Gateway OTA and separate TRV update investigation](docs/updates.md)
 - [Validation gates](docs/validation/README.md), [current results](docs/validation/results.md)
 - [Contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [conduct](CODE_OF_CONDUCT.md)
-- [Numbered releases and release notes](https://github.com/acuiuli/shelly-blu-matter-bridge/releases), [release conventions](docs/releases.md), [dependency notices](THIRD_PARTY_NOTICES.md)
+- [Numbered releases and release notes](https://github.com/Andrea-Cuiuli/blu-trv-matter-bridge/releases), [release conventions](docs/releases.md), [dependency notices](THIRD_PARTY_NOTICES.md)
 
 The initial target is four TRVs per gateway. A pilot requires at least 14 consecutive
 days without manual recovery, then seven valves across two gateways. Standard Matter

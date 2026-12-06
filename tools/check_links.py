@@ -11,8 +11,8 @@ files = subprocess.check_output(["git", "ls-files", "--cached", "--others", "--e
 urls = set()
 for name in files:
     urls.update(re.findall(r"\]\((https?://[^)]+)\)", Path(name).read_text()))
-# Repository access/settings links can legitimately be private or not enabled yet.
-urls = {u.split("#")[0] for u in urls if "github.com/acuiuli/" not in u}
+# GitHub's private vulnerability reporting form can require a signed-in user.
+urls = {u.split("#")[0] for u in urls if not u.endswith("/security/advisories/new")}
 
 def check(url):
     try:
