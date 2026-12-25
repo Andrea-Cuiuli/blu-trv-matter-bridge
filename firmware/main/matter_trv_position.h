@@ -2,6 +2,7 @@
 #pragma once
 #include "bridge/position_observation.hpp"
 #include "bridge/trv_firmware.hpp"
+#include "bridge/trv_position_write.hpp"
 #include "bridge/trv_readback.hpp"
 #include "bridge/trv_sensor_sample.hpp"
 #include "bridge/trv_setpoint.hpp"
@@ -11,7 +12,8 @@
 void initialize_position_bindings();
 void publish_trv_positions();
 void observe_trv_firmware(size_t slot, const bridge::EnrollmentId &id, const bridge::TrvFirmware &value);
-void observe_trv_health(size_t slot, const bridge::EnrollmentId &id, const bridge::TrvHealth &health);
+void observe_trv_health(size_t slot, const bridge::EnrollmentId &id, const bridge::TrvHealth &health,
+                        bool poll);
 void show_trv_positions(uint64_t now_ms);
 void observe_trv_position(size_t slot, const bridge::EnrollmentId &source, uint8_t percent, uint64_t now_ms);
 void record_trv_sensor_read(size_t slot, const bridge::EnrollmentId &source,
@@ -19,7 +21,7 @@ void record_trv_sensor_read(size_t slot, const bridge::EnrollmentId &source,
 void expire_trv_position_sample(size_t slot, const bridge::EnrollmentId &id);
 void invalidate_trv_position(size_t slot);
 esp_err_t remove_trv_endpoint(size_t slot, const bridge::EnrollmentId &id);
-void finish_matter_position(size_t slot, const bridge::EnrollmentId &id, int result);
+void finish_matter_position(size_t slot, const bridge::EnrollmentId &id, bridge::PositionReceipt receipt);
 void observe_trv_climate(size_t slot, const bridge::EnrollmentId &id,
                          std::optional<bridge::TrvClimate> state);
 

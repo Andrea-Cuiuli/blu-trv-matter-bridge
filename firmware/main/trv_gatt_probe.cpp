@@ -32,12 +32,15 @@
 
 namespace {
 constexpr size_t field_count = size_t(bridge::TrvReadField::count);
-const char *names[] = {"target_centi_c", "position",           "calibration",        "functions",
-                       "errors",         "min_target_centi_c", "max_target_centi_c", "external_raw_u16"};
+const char *names[] = {"target_centi_c",  "position",           "calibration",        "functions",
+                       "errors",          "min_target_centi_c", "max_target_centi_c", "external_raw_u16",
+                       "minimum_opening", "boost_active",       "override_active"};
 const char *uuids[] = {"4936d0ba-ff05-472c-907b-6551898fc016", "c3020a1d-f05b-4430-b2e9-f97df761c33b",
                        "6db6f15e-43d6-425e-8669-5b449ab08250", "7ff16da2-6f68-4dc6-a97a-bee89d36e739",
                        "00a347f9-4a0a-4ad4-a2d5-1cc01f9b3fe8", "a4e3b1d7-7c92-4f38-b5a1-1d2e3f4a5b6c",
-                       "b5f4c2e8-8da3-5049-c6b2-2e3f4a5b6c7d", "5cb70992-381e-4c21-84d8-b7fd1173597e"};
+                       "b5f4c2e8-8da3-5049-c6b2-2e3f4a5b6c7d", "5cb70992-381e-4c21-84d8-b7fd1173597e",
+                       "8f4ec08c-91be-4e44-b75a-59c0432cd5b2", "3becac15-13db-4e51-bcb0-3a3f79376604",
+                       "9e592fdf-20f4-4d8a-aeae-fa588b642e12"};
 static_assert(std::size(names) == field_count && std::size(uuids) == field_count);
 enum class Phase { idle, queued, connecting, security, services, reading, configuring, disconnecting, done };
 const char *phases[] = {"idle",    "queued",      "connecting",    "security", "services",
@@ -103,6 +106,11 @@ ble_npl_event start_event;
 ble_npl_callout timeout;
 ble_npl_callout position_followup;
 bridge::TrvPositionWrite position_request;
+using bridge::PositionStage;
+PositionStage position_stage = PositionStage::none;
+bool position_retried = false;
+bool preflight_verified = false;
+bool verifying_position = false;
 bridge::TrvSetpointWrite setpoint_request;
 RoomRequest room_request;
 std::optional<uint8_t> room_packet;
@@ -200,8 +208,11 @@ void finish(int result) {
     }
     ble_npl_callout_stop(&timeout);
     ble_npl_callout_stop(&position_followup);
-    if (writes_position(operation) && snapshot.submitted && !snapshot.later_position)
-        expire_trv_position_sample(selected_slot, bindings.slots[selected_slot].identity);
+    if (writes_position(operation) && bridge::invalidate_position(preflight_verified, verifying_position,
+                                                                  snapshot.later_position.has_value()))
+        expire_trv_position_sample(selected_slot, operation == Operation::matter_position
+                                                      ? requested_identity
+                                                      : bindings.slots[selected_slot].identity);
     if (changes_mode(operation) && snapshot.submitted && result)
         observe_trv_climate(selected_slot, requested_identity, std::nullopt);
     if (operation == Operation::matter_setpoint && snapshot.submitted && !setpoint_observed_after_write)
@@ -228,10 +239,8 @@ void finish(int result) {
     }
     portEXIT_CRITICAL(&snapshot_lock);
     if (operation == Operation::matter_position) {
-        // A failed preflight with no published observation cannot establish current position.
-        if (result && !snapshot.later_position && !snapshot.values[position_field])
-            expire_trv_position_sample(selected_slot, requested_identity);
-        finish_matter_position(selected_slot, requested_identity, result);
+        finish_matter_position(selected_slot, requested_identity,
+                               {uint8_t(position_request.target), position_stage, uint16_t(result)});
     }
     active.store(false);
 }
@@ -308,16 +317,23 @@ int position_readback(uint16_t conn, const ble_gatt_error *error, ble_gatt_attr 
         return 0;
     }
     const bool later = arg != nullptr;
-    observe_trv_position(selected_slot, bindings.slots[selected_slot].identity, uint8_t(*value),
-                         esp_timer_get_time() / 1000);
+    // The immediate register can echo the request before the motor settles.
+    // Keep that observation in USB history only.
+    if (later)
+        observe_trv_position(selected_slot, bindings.slots[selected_slot].identity, uint8_t(*value),
+                             esp_timer_get_time() / 1000);
     portENTER_CRITICAL(&snapshot_lock);
     (later ? snapshot.later_position : snapshot.first_position) = value;
     snapshot.values[position_field] = value;
     portEXIT_CRITICAL(&snapshot_lock);
     if (later) {
+        position_stage =
+            *value == position_request.target ? PositionStage::verified : PositionStage::mismatch;
         disconnect(*value == position_request.target ? 0 : BLE_HS_EAGAIN);
-    } else if (ble_npl_callout_reset(&position_followup, ble_npl_time_ms_to_ticks32(12000)) != BLE_NPL_OK) {
-        disconnect(BLE_HS_ENOMEM);
+    } else {
+        position_stage = PositionStage::delayed_read;
+        if (ble_npl_callout_reset(&position_followup, ble_npl_time_ms_to_ticks32(12000)) != BLE_NPL_OK)
+            disconnect(BLE_HS_ENOMEM);
     }
     return 0;
 }
@@ -335,6 +351,7 @@ int position_written(uint16_t conn, const ble_gatt_error *error, ble_gatt_attr *
         portENTER_CRITICAL(&snapshot_lock);
         snapshot.acknowledged = true;
         portEXIT_CRITICAL(&snapshot_lock);
+        position_stage = PositionStage::first_read;
         phase(Phase::reading);
         err = ble_gattc_read(conn, handles[position_field], position_readback, nullptr);
     }
@@ -343,25 +360,28 @@ int position_written(uint16_t conn, const ble_gatt_error *error, ble_gatt_attr *
     return 0;
 }
 void apply_position_request() {
+    position_stage = PositionStage::precondition;
     const auto decision = position_request.take(snapshot.values, esp_timer_get_time() / 1000);
     if (decision == bridge::PositionDecision::reject) {
         disconnect(BLE_HS_EINVAL);
         return;
     }
+    verifying_position = true;
     if (decision == bridge::PositionDecision::already_at_target) {
+        position_stage = PositionStage::first_read;
         if (int err = ble_gattc_read(connection, handles[position_field], position_readback, nullptr))
             disconnect(err);
         return;
     }
     phase(Phase::configuring);
+    position_stage = PositionStage::submission;
     const uint8_t target = uint8_t(position_request.target);
     if (int err = ble_gattc_write_flat(connection, handles[position_field], &target, 1, position_written,
                                        nullptr)) {
         disconnect(err);
         return;
     }
-    // Keep the confirmed preflight level while the encrypted link is writing.
-    // Readbacks publish motion; finish() expires the sample if confirmation fails.
+    position_stage = PositionStage::acknowledgement;
     portENTER_CRITICAL(&snapshot_lock);
     snapshot.submitted = true;
     portEXIT_CRITICAL(&snapshot_lock);
@@ -608,11 +628,37 @@ void reads_complete() {
         return;
     }
     const bool poll = operation == Operation::position;
-    if (!snapshot.values[position_field] || (!poll && successes < first_limit) || !secure_peer() ||
+    if (writes_position(operation))
+        position_stage = PositionStage::security;
+    if (!secure_peer() ||
         ((poll || writes_position(operation) || operation == Operation::matter_setpoint ||
-          (operation == Operation::room || maintenance(operation) || operation == Operation::update)) &&
+          operation == Operation::room || maintenance(operation) || operation == Operation::update) &&
          bindings.slots[selected_slot].state != bridge::EnrollmentState::verified)) {
         disconnect(BLE_HS_EAUTHEN);
+        return;
+    }
+    if (writes_position(operation) && successes < first_limit) {
+        if (position_request.retry_incomplete_read(position_retried, esp_timer_get_time() / 1000)) {
+            position_retried = true;
+            reading = successes = 0;
+            portENTER_CRITICAL(&snapshot_lock);
+            snapshot.values = {};
+            snapshot.status.fill(-1);
+            snapshot.preflight_position.reset();
+            portEXIT_CRITICAL(&snapshot_lock);
+            next_read();
+            return;
+        }
+        for (size_t i = 0; i < first_limit; ++i) {
+            if (!snapshot.values[i]) {
+                position_stage = PositionStage(size_t(PositionStage::target) + i);
+                disconnect(snapshot.status[i] > 0 ? snapshot.status[i] : BLE_HS_EBADDATA);
+                return;
+            }
+        }
+    }
+    if (!snapshot.values[position_field] || (!poll && successes < first_limit)) {
+        disconnect(BLE_HS_EBADDATA);
         return;
     }
     // A reservation becomes verified only after encrypted, bonded access and
@@ -630,7 +676,11 @@ void reads_complete() {
         observe_trv_health(selected_slot, bindings.slots[selected_slot].identity,
                            {uint64_t(esp_timer_get_time() / 1000),
                             snapshot.values[size_t(bridge::TrvReadField::calibration)],
-                            snapshot.values[size_t(bridge::TrvReadField::errors)]});
+                            snapshot.values[size_t(bridge::TrvReadField::errors)],
+                            snapshot.values[size_t(bridge::TrvReadField::minimum_opening)],
+                            snapshot.values[size_t(bridge::TrvReadField::boost_active)],
+                            snapshot.values[size_t(bridge::TrvReadField::override_active)]},
+                           poll);
     }
     if (operation == Operation::update) {
         const auto errors = snapshot.values[size_t(bridge::TrvReadField::errors)];
@@ -702,6 +752,7 @@ void reads_complete() {
         }
     }
     if (writes_position(operation)) {
+        preflight_verified = true;
         apply_position_request();
         return;
     }
@@ -744,7 +795,7 @@ int read_value(uint16_t conn, const ble_gatt_error *error, ble_gatt_attr *attrib
     std::optional<int> decoded;
     int status = error->status;
     if (!status && attribute && attribute->om) {
-        uint8_t bytes[2];
+        uint8_t bytes[4];
         auto size = OS_MBUF_PKTLEN(attribute->om);
         if (size <= sizeof(bytes) && os_mbuf_copydata(attribute->om, 0, size, bytes) == 0)
             decoded = bridge::decode_trv_readback(bridge::TrvReadField(reading), bytes, size);
@@ -773,13 +824,17 @@ void next_read() {
     if (!active.load() || stopping)
         return;
     while (reading < field_count) {
+        if (writes_position(operation) && reading < first_limit)
+            position_stage = PositionStage(size_t(PositionStage::target) + reading);
         const bool external = reading == size_t(bridge::TrvReadField::external_raw_u16);
+        const bool diagnostic = reading >= size_t(bridge::TrvReadField::minimum_opening);
         const bool wanted =
             external
                 ? (operation == Operation::reconnect &&
                    bindings.slots[selected_slot].state == bridge::EnrollmentState::verified && secure_peer())
-                : (reading < first_limit || operation == Operation::position ||
-                   operation == Operation::matter_setpoint || changes_mode(operation));
+            : diagnostic ? operation == Operation::position
+                         : (reading < first_limit || operation == Operation::position ||
+                            operation == Operation::matter_setpoint || changes_mode(operation));
         if (!wanted) {
             ++reading;
             continue;
@@ -831,6 +886,8 @@ int service(uint16_t conn, const ble_gatt_error *error, const ble_gatt_svc *svc,
     return 0;
 }
 void discover_services() {
+    if (writes_position(operation))
+        position_stage = PositionStage::discovery;
     phase(Phase::services);
     if (int err = ble_gattc_disc_svc_by_uuid(connection, &service_uuid.u, service, nullptr))
         disconnect(err);
@@ -854,6 +911,8 @@ int gap_event(ble_gap_event *event, void *) {
             discover_services();
         } else {
             phase(Phase::security);
+            if (writes_position(operation))
+                position_stage = PositionStage::security;
             // Reconnect requires a pre-existing LTK. No automatic re-pairing,
             // bond deletion or fallback to plaintext on a missing/stale key.
             ble_gap_conn_desc desc{};
@@ -911,6 +970,8 @@ bool existing_connection() {
 }
 void start_probe(ble_npl_event *) {
     started_ms = esp_timer_get_time() / 1000;
+    position_stage = PositionStage::link;
+    position_retried = preflight_verified = verifying_position = false;
     const char *busy = nullptr;
     if (ble_diagnostic_scan_active() || ble_gap_disc_active())
         busy = "scanning";

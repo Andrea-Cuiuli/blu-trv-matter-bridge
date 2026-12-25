@@ -34,6 +34,12 @@ std::optional<int8_t> current_ble_rssi(int8_t dbm, uint64_t sampled_ms, uint64_t
 std::optional<int> decode_trv_readback(TrvReadField field, const uint8_t *data, size_t size) {
     if (!data || field >= TrvReadField::count)
         return std::nullopt;
+    if (field == TrvReadField::boost_active || field == TrvReadField::override_active) {
+        const size_t width = field == TrvReadField::boost_active ? 4 : 3;
+        if (size != width || data[0] > 1)
+            return std::nullopt;
+        return data[0];
+    }
     const bool temperature = field == TrvReadField::target || field == TrvReadField::min_target ||
                              field == TrvReadField::max_target;
     size_t expected =
@@ -52,6 +58,10 @@ std::optional<int> decode_trv_readback(TrvReadField field, const uint8_t *data, 
         return value * 10; // vendor deci-Celsius to Matter centi-Celsius
     case TrvReadField::position:
         if (value > 100)
+            return std::nullopt;
+        break;
+    case TrvReadField::minimum_opening:
+        if (value > 99)
             return std::nullopt;
         break;
     case TrvReadField::calibration:

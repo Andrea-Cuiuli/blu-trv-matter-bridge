@@ -20,6 +20,51 @@ def response(*rows, version=1):
 
 
 class MaintenanceTest(unittest.TestCase):
+    def test_command_receipt_is_separate_from_fresh_opening(self):
+        prefix = f"11 {UID} 1 0 -51 610 610 0 5 0 20 "
+
+        def valve(suffix):
+            return parse_log(response(prefix + suffix, version=3), 100)[11, UID].valve
+
+        # A previous Close succeeded, then a later observation found a real opening.
+        current = valve("0c01e000f00000c10")
+        self.assertEqual((current.level, current.valid_until), (12, 130))
+        self.assertEqual(
+            (current.target, current.stage, current.result), (0, "verified", 0)
+        )
+        self.assertEqual(
+            (current.minimum, current.boost, current.override), (12, True, False)
+        )
+        failed = valve("ff000000d0017ffff")
+        self.assertEqual(
+            (failed.level, failed.stage, failed.result), (None, "delayed readback", 23)
+        )
+        self.assertIsNone(failed.minimum)
+        self.assertIsNone(failed.override)
+        for bad in (
+            "ff001000d0017ffff",
+            "00001000f0001ffff",
+            "65001000f0000ffff",
+            "00277000f0000ffff",
+            "00001000f000064ff",
+            "00",
+            "0000165100000ff22",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                valve(bad)
+
+    def test_v3_capacity_and_expiry(self):
+        rows = [
+            f"{ep} {UID} -1 255 -127 630 630 5 15 65535 65535 64276640e0001ffff"
+            for ep in range(65530, 65534)
+        ]
+        report = response(*rows, version=3)
+        self.assertLess(len(base64.b64decode(report["logContent"])), 400)
+        parsed = parse_log(report, 70)
+        self.assertEqual(len(parsed), 4)
+        self.assertEqual(parsed[65533, UID].valve.valid_until, 700)
+        self.assertIsNone(parsed[65533, UID].readings(700)["errors"])
+
     def test_expiry_and_identities(self):
         rows = parse_log(
             response(f"11 {UID} 0 1 -62 100 200 3", f"17 {UID} -1 -1 127 0 0 0"), 50

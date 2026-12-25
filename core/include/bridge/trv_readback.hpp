@@ -14,6 +14,9 @@ enum class TrvReadField : uint8_t {
     min_target,
     max_target,
     external_raw_u16, // Opaque register readback. The vendor does not define an inactive encoding.
+    minimum_opening,
+    boost_active,
+    override_active,
     count
 };
 // Target temperature is returned in centidegrees Celsius, position in percent,
@@ -25,6 +28,9 @@ struct TrvHealth {
     uint64_t observed_ms = 0;
     std::optional<int> calibration;
     std::optional<int> errors;
+    std::optional<int> minimum_opening{};
+    std::optional<int> boost_active{};
+    std::optional<int> override_active{};
     bool fresh(uint64_t now, uint64_t lifetime) const {
         return now >= observed_ms && now - observed_ms < lifetime;
     }

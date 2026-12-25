@@ -240,9 +240,12 @@ class ShellyEndpoint:
                 ):
                     raise ValueError("Invalid TRV component.")
                 if call == "trv.setposition" and set(args) == {"id", "pos"}:
-                    if not controllable(row):
+                    target = position(args["pos"])
+                    if not controllable(row) and not (
+                        target == 0 and row.get("closing") and row["mode"] == 0
+                    ):
                         raise ValueError("Direct opening requires valve-only mode.")
-                    await self.write(position(args["pos"]))
+                    await self.write(target)
                     return {}
                 if row.get("maintenance"):
                     if call == "trv.calibrate" and set(args) == {"id"}:

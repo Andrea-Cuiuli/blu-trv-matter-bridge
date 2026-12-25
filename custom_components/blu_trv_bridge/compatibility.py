@@ -2,9 +2,12 @@
 """Manage stable, local-only Shelly endpoints and confirmed number readings."""
 
 import asyncio
+from dataclasses import dataclass
 from datetime import timedelta
 from ipaddress import IPv4Address
+from time import monotonic
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import SOURCE_ZEROCONF, ConfigEntryState
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -17,6 +20,14 @@ from . import trv_update
 from .shelly_rpc import HOST, ShellyEndpoint, reachable
 
 UPDATED = "blu_trv_bridge_compatibility_updated"
+
+
+@dataclass
+class ClosureWatch:
+    deadline: float
+    title: str
+    notification: str
+    alerted: bool = False
 
 
 class Compatibility:
@@ -32,6 +43,57 @@ class Compatibility:
         self.closed = False
         self.update_discovery = set()
         self.stock_builds = {}
+        self.closures = {}
+
+    def track_position(self, key, target, device):
+        identity = self.identity(key)
+        if target:
+            self.end_watch(identity)
+        else:
+            # Repeated Close requests must not keep pushing the warning into the future.
+            self.closures.setdefault(
+                identity,
+                ClosureWatch(
+                    monotonic() + 60,
+                    device.name_by_user or device.name or "TRV",
+                    f"blu_trv_bridge_close_{device.id}",
+                ),
+            )
+
+    def end_watch(self, identity):
+        watch = self.closures.pop(identity, None)
+        if watch and watch.alerted:
+            persistent_notification.async_dismiss(self.hass, watch.notification)
+
+    async def invalidate_closed(self, key):
+        # A previous zero cannot authorize heating while an Open is in flight.
+        identity = self.identity(key)
+        row = self.rows.get(identity)
+        if row and row.get("position") == 0:
+            row.update(position=None, valve_only_ready=False)
+            async_dispatcher_send(self.hass, UPDATED)
+            if endpoint := self.endpoints.get(identity):
+                await endpoint.notify(row)
+
+    def check_closures(self, rows):
+        for identity, watch in list(self.closures.items()):
+            row = rows.get(identity) or {}
+            position = row.get("position")
+            if row.get("available") and type(position) is int and position == 0:
+                self.end_watch(identity)
+            elif not watch.alerted and monotonic() >= watch.deadline:
+                reading = "unknown" if position is None else f"{position}%"
+                persistent_notification.async_create(
+                    self.hass,
+                    f"Closure has been unconfirmed for a minute. Reported opening is {reading}. "
+                    "This may block heating in a shared zone. Check BLU TRV Bridge for the "
+                    "last valve request, Bluetooth poll, battery and faults. If the TRV is "
+                    "in valve-only mode and should be closed, check its dial for 000 and "
+                    "verify 0% in HA. Keep heating safety controls enabled.",
+                    f"{watch.title} · Closure unconfirmed",
+                    watch.notification,
+                )
+                watch.alerted = True
 
     async def start(self):
         self.ports = await self.store.async_load() or {}
@@ -98,6 +160,7 @@ class Compatibility:
                 }
             except (ValueError, KeyError, AttributeError):
                 rows = {}
+            self.check_closures(rows)
             if self.rows != rows:
                 self.rows = rows
                 async_dispatcher_send(self.hass, UPDATED)

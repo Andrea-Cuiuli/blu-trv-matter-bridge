@@ -359,8 +359,8 @@ also performs both readbacks. `trv_position status` shows the active or latest
 position request. `trv_position history` shows the two most recent completed
 USB or Matter position requests across all slots, newest first. It records the
 expected start, target, preflight percentage, both readbacks and the write result.
-Polling preserves the history. Restart clears it. Each valid observation is
-published to Matter. A final mismatch returns an error while retaining the actual
+Polling preserves the history. Restart clears it. From S3 build 17, the immediate read stays in USB history. The Matter
+opening remains unknown during a pending command. A final mismatch returns an error while retaining the actual
 position. A missing final read marks the prior publication unavailable until a
 fresh poll. A value of -1 in the USB readbacks means no reading was obtained for
 that phase. The prototype interval was chosen to cover the observed nine-second
@@ -387,10 +387,11 @@ Coordinate other writers for this TRV and record its live starting position.
 4. On the same boot, compare `reachability_losses` in `diag` before and after
    the cycle. It counts reports that this endpoint became unreachable. A healthy
    cycle should leave the counter unchanged and HA should keep the valve
-   available during both commands. The last observed percentage is valid while
-   the next read is in flight. A failed write confirmation still expires it.
+   available during both commands. During a command the percentage is unknown until the delayed
+   read. A failed confirmation expires the sample.
 
-The bridge accepts one BLE operation at a time. A busy request must be issued
+The bridge accepts one BLE operation at a time. An identical Matter Close during
+that Close shares the same operation on build 17. A busy request must be issued
 again by the caller after fresh feedback. Finite timed opens and finite default
 durations are unsupported in this prototype. Verify concurrent clients, an absent
 valve, restart, and operation with the original gateway absent for this TRV

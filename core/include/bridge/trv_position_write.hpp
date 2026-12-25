@@ -9,11 +9,59 @@ namespace bridge {
 // Only complete, decoded fields from the current encrypted connection are used.
 enum class PositionDecision { reject, already_at_target, write };
 enum class PositionPrecondition { match_expected, match_expected_or_target };
+
+// EndUserSupport v3 wire values. A successful Matter Invoke only admits work.
+enum class PositionStage : uint8_t {
+    none,
+    link,
+    security,
+    discovery,
+    target,
+    position,
+    calibration,
+    functions,
+    errors,
+    precondition,
+    submission,
+    acknowledgement,
+    first_read,
+    delayed_read,
+    mismatch,
+    verified
+};
+struct PositionReceipt {
+    uint8_t target = 0;
+    PositionStage stage = PositionStage::none;
+    uint16_t result = 0;
+};
+
+// Only an identical Close can share an unfinished operation. The completion
+// counter changes on the BLE task before the Matter task clears the target.
+struct PendingPosition {
+    std::optional<uint8_t> target;
+    uint32_t started_at = 0;
+    bool active(uint32_t completions) const { return target && completions == started_at; }
+    bool duplicate_close(uint8_t requested, uint32_t completions) const {
+        return requested == 0 && target == 0 && active(completions);
+    }
+};
+
+// A submitted command or an already-at-target preflight requires a settled
+// read. A failed preflight may only retain an independently verified sample.
+inline bool invalidate_position(bool preflight_verified, bool verifying, bool delayed_read) {
+    return !preflight_verified || (verifying && !delayed_read);
+}
 struct TrvPositionWrite {
     int expected = -1;
     int target = -1;
     uint64_t expires_ms = 0;
     PositionPrecondition precondition = PositionPrecondition::match_expected;
+
+    // Only missing reads can be repeated, once, on the same secured link.
+    // take() consumes the deadline even on rejection, so a write cannot replay.
+    bool retry_incomplete_read(bool retried, uint64_t now_ms) const {
+        return !retried && now_ms < expires_ms;
+    }
 
     PositionDecision take(const std::array<std::optional<int>, size_t(TrvReadField::count)> &values,
                           uint64_t now_ms) {

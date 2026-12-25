@@ -110,9 +110,26 @@ int main() {
     TrvSetpointWrite heat{2000, 2150, 161, 100};
     CHECK(heat.take(automatic, 90) == SetpointDecision::write);
     using Decision = PositionDecision;
+    PendingPosition pending;
+    CHECK(!pending.duplicate_close(0, 0)); // cold start
+    pending = {0, 42};
+    CHECK(pending.duplicate_close(0, 42));
+    CHECK(!pending.duplicate_close(10, 42));
+    CHECK(!pending.duplicate_close(0, 43)); // completed before the Matter loop ran
+    pending = {12, 42};
+    CHECK(!pending.duplicate_close(0, 42));
+    CHECK(!pending.duplicate_close(12, 42));
+    CHECK(invalidate_position(false, false, false)); // decoded position, incomplete preflight
+    CHECK(invalidate_position(true, true, false));   // lost delayed read, even without a write
+    CHECK(!invalidate_position(true, true, true));   // retain actual mismatched readback too
+    CHECK(!invalidate_position(true, false, false)); // secure read, changed start, no write
     const std::array<std::optional<int>, size_t(TrvReadField::count)> live{400, 18, 1, 160, 0};
     TrvPositionWrite close{18, 0, 15000};
+    CHECK(close.retry_incomplete_read(false, 5000));
+    CHECK(!close.retry_incomplete_read(true, 5000));
+    CHECK(!close.retry_incomplete_read(false, 15000));
     CHECK(close.take(live, 14999) == Decision::write);
+    CHECK(!close.retry_incomplete_read(false, 14999));
     CHECK(close.take(live, 14999) == Decision::reject);
     const TrvPositionWrite request{18, 20, 15000};
     auto decide = [request](auto fields, uint64_t when = 1) {
@@ -200,6 +217,14 @@ int main() {
     CHECK(decode_trv_readback(TrvReadField::position, open, 1) == 100);
     CHECK(!decode_trv_readback(TrvReadField::position, invalid, 1));
     CHECK(!decode_trv_readback(TrvReadField::position, open, 2));
+    const uint8_t limit_percent[]{12}, boost[]{1, 50, 0x20, 1}, inactive[]{0, 180, 0},
+        invalid_flag[]{2, 0, 0};
+    CHECK(decode_trv_readback(TrvReadField::minimum_opening, limit_percent, 1) == 12);
+    CHECK(!decode_trv_readback(TrvReadField::minimum_opening, open, 1));
+    CHECK(decode_trv_readback(TrvReadField::boost_active, boost, 4) == 1);
+    CHECK(!decode_trv_readback(TrvReadField::boost_active, boost, 3));
+    CHECK(decode_trv_readback(TrvReadField::override_active, inactive, 3) == 0);
+    CHECK(!decode_trv_readback(TrvReadField::override_active, invalid_flag, 3));
     CHECK(decode_trv_readback(TrvReadField::calibration, calibration, 1) == 1);
     CHECK(!decode_trv_readback(TrvReadField::calibration, invalid, 1));
     const uint8_t flags[] = {0xa4, 0x91};

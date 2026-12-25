@@ -96,7 +96,10 @@ async def test():
                     f"{ep}/57/18": enrollment,
                     f"{ep}/57/17": True,
                     f"{ep}/57/10": "20260728-102342/v1.5.0@aa8644cc",
+                    f"{ep}/129/4": 1,
+                    f"{ep}/129/5": None,
                     f"{ep}/129/6": opening,
+                    f"{ep}/129/7": None,
                     f"{ep}/513/28": 0,
                     f"{ep}/513/18": 2000,
                     f"{ep}/1026/0": 1990,
@@ -115,6 +118,7 @@ async def test():
         runtime_install_task = None
         missed_reads = []
         diagnostic_errors = 0
+        valve_diagnostic = None
         calibration = [{"0": 11, "1": "Calibrate TRV", "3": 11, "4": 1}]
 
         async def read(_node_id, paths):
@@ -157,6 +161,13 @@ async def test():
                     "logContent": f"BLU TRV OTA v1 {ota_target} {'ab' * 32}\n11 {uid} {ota_state} 50\n".encode(),
                 }
             if ep == 0:
+                if valve_diagnostic is not None:
+                    return {
+                        "status": 0,
+                        "logContent": (
+                            f"BLU TRV diagnostics v3\n11 {uid} 1 0 -51 610 610 0 5 0 20 {valve_diagnostic}\n"
+                        ).encode(),
+                    }
                 return {
                     "status": 0,
                     "logContent": f"BLU TRV diagnostics v1\n11 {uid} {int(not diagnostic_errors)} {diagnostic_errors} -64 60000 60000 0\n".encode(),
@@ -541,6 +552,9 @@ async def test():
                         hass.states.get(number.entity_id).state
                     ) == node.get_attribute_value(11, 129, 6)
                     node.update_attribute("11/129/6", percent)
+                    attrs["11/129/6"] = percent
+                    attrs["11/129/4"] = int(percent > 0)
+                    node.update_attribute("11/129/4", int(percent > 0))
                     await compatibility.refresh()
                     await until(
                         lambda expected=percent: (
@@ -551,6 +565,86 @@ async def test():
                         )
                     )
                     assert float(hass.states.get(alias.entity_id).state) == percent
+
+                # The last subscription said closed. A lost opening report must
+                # recover from the direct read, never by replaying the command.
+                async def check_position(expected):
+                    manager.diagnostics.clear()
+                    await compatibility.refresh()
+                    assert compatibility.rows[identity]["position"] == expected
+                    await until(
+                        lambda: (
+                            hass.states.get(number.entity_id).state
+                            in ("unknown", "unavailable")
+                            if expected is None
+                            else hass.states.get(number.entity_id).state
+                            not in ("unknown", "unavailable")
+                            and float(hass.states.get(number.entity_id).state)
+                            == expected
+                        ),
+                        timeout=4,
+                    )
+
+                with (
+                    patch(
+                        "custom_components.blu_trv_bridge.compatibility.monotonic",
+                        return_value=10,
+                    ) as clock,
+                    patch(
+                        "custom_components.blu_trv_bridge.compatibility.persistent_notification.async_create"
+                    ) as alert,
+                    patch(
+                        "custom_components.blu_trv_bridge.compatibility.persistent_notification.async_dismiss"
+                    ) as dismiss,
+                ):
+                    compatibility.track_position(trv_key, 0, device)
+                    clock.return_value = 69
+                    compatibility.track_position(trv_key, 0, device)
+                    compatibility.check_closures({})
+                    alert.assert_not_called()
+                    clock.return_value = 70
+                    compatibility.check_closures(
+                        {identity: {"available": True, "position": 12}}
+                    )
+                    compatibility.check_closures({})
+                    alert.assert_called_once()
+                    assert "12%" in alert.call_args.args[1]
+                    compatibility.check_closures(
+                        {identity: {"available": False, "position": 0}}
+                    )
+                    dismiss.assert_not_called()
+                    compatibility.check_closures(
+                        {identity: {"available": True, "position": 0}}
+                    )
+                    dismiss.assert_called_once()
+                    assert identity not in compatibility.closures
+                    compatibility.track_position(trv_key, 0, device)
+                    compatibility.track_position(trv_key, 30, device)
+                    assert identity not in compatibility.closures
+                client.server_info.schema_version = 15
+                with patch.object(
+                    client,
+                    "read",
+                    AsyncMock(return_value=NS(attributes=attrs)),
+                    create=True,
+                ) as direct:
+                    await check_position(0)
+                    direct.assert_awaited_once()
+                client.server_info.schema_version = 13
+                attrs.update({"11/129/6": 12, "11/129/4": 1})
+                await check_position(12)
+                attrs.update(
+                    {"11/129/6": 0, "11/129/4": 2, "11/129/7": 0, "11/129/5": 0}
+                )
+                await check_position(None)
+                attrs.update({"11/129/4": 0, "11/129/7": None, "11/129/5": None})
+                await check_position(0)
+                with patch.object(
+                    client, "read_attribute", AsyncMock(side_effect=TimeoutError)
+                ):
+                    await check_position(None)
+                await check_position(0)
+                assert len(commands) == 3
                 await compatibility.connect("29/12/second-enrollment")
                 (second,) = [
                     e
@@ -786,6 +880,63 @@ async def test():
                 checked = await manager.command("releases", trv_key, {})
                 assert checked["verified_digest"] == "cd" * 32
                 assert ota_attempts == [0x800B, runtime_action]
+                # Upgrade only after the stock updater tests. Older builds must
+                # not advertise a v3 receiver or trigger a Shelly entry reload.
+                node.update_attribute("0/40/9", 17)
+                valve_diagnostic = "0c01e000e00010000"
+                await check_position(12)
+                assert (
+                    compatibility.rows[identity]["position_receipt"]["stage"]
+                    == "position mismatch"
+                )
+                valve_diagnostic = "ff000000d0017ffff"
+                await check_position(None)
+                valve_diagnostic = (
+                    "00000000f00000000"  # expired 0% even with a successful command
+                )
+                await check_position(None)
+                valve_diagnostic = "0001e000f00000000"
+                await check_position(0)
+                with patch.object(
+                    client, "send_device_command", AsyncMock(side_effect=TimeoutError)
+                ):
+                    await check_position(None)
+                await check_position(0)
+                # Delayed subscription event invalidates the earlier read until rechecked.
+                node.update_attribute("11/129/6", 12)
+                assert (
+                    manager.snapshot()["bridges"][0]["radiators"][0]["position"] is None
+                )
+                await check_position(0)
+                node.update_attribute("11/129/6", 0)
+                await check_position(0)
+                assert len(commands) == 3
+                await compatibility.invalidate_closed(trv_key)
+                assert compatibility.rows[identity]["position"] is None
+                await check_position(0)
+                # Withhold the zero during motion. Only the matching Close
+                # may reach the S3's in-flight operation through stock RPC.
+                for field, value in ((4, 2), (5, 0), (6, None), (7, 0)):
+                    node.update_attribute(f"11/129/{field}", value)
+                valve_diagnostic = "ff00000000000ffff"
+                await check_position(None)
+                api = compatibility.endpoints[identity]
+                args = {
+                    "id": 200,
+                    "method": "Trv.SetPosition",
+                    "params": {"id": 0, "pos": 15},
+                }
+                try:
+                    await api.rpc("BluTRV.Call", args)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("Opening while a Close is pending")
+                args["params"]["pos"] = 0
+                hass.services.async_register("valve", "close_valve", write)
+                await api.rpc("BluTRV.Call", args)
+                assert commands[-1][0] == "close_valve" and len(commands) == 4
+                assert compatibility.rows[identity]["position"] is None
                 print(
                     "Stock Shelly update entity on renamed TRV: install, progress, build readback, mismatched catalogue and second enrollment passed."
                 )

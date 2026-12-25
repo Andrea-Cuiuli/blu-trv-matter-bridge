@@ -43,7 +43,15 @@ Open **Regulator room sensor**, select a sensor by name and area, then select **
 
 ## Read and control heating
 
-On each TRV card, the opening, setpoint, temperatures, battery, regulator mode and general fault reflect the last available Matter report. **Last HA report** timestamps an HA entity update. USB diagnostics include the downstream BLE sample age. **Heating controls** calls the native HA valve and climate services on that enrolled device. **Open TRV device** takes you to that TRV’s Home Assistant device page, where you can find its entities, history and automations. A submitted command is confirmed when the TRV reports its new value.
+**Heating controls** uses the native HA valve and climate services. **Open TRV device** opens the TRV's entities, history and automations. **Last HA report** timestamps an HA entity change. Use **Last TRV Bluetooth poll** on S3 build 17 to check the scheduled downstream read independently.
+
+### Check a valve that does not close
+
+Starting with manager 0.10.2, a Close sent through the manager, its number or its Shelly compatibility endpoint starts a one-minute watch. A repeated Close keeps the original deadline. An unconfirmed closure raises one persistent HA notification per affected TRV on the next manager refresh. Confirmed 0% or a later accepted opening request ends the watch. The watch runs in memory while the manager is loaded. It cannot observe commands sent directly to the Matter valve by another controller. For phone alerts and protection across manager restarts, separately monitor the actual safety interlock in your heating automation.
+
+Install the manager before S3 build 17. On that build, an identical pending Close shares the current operation. The opening is unknown during motion. The S3 keeps the immediate read for diagnostics and publishes the settled read taken about twelve seconds later. **Last completed valve request** shows the target and the result of that operation, even if a later manual adjustment has changed **Valve opening**. A failed stage and numeric code help distinguish an incomplete Bluetooth preflight, write rejection, missing readback and a position mismatch. **Minimum opening**, **Valve boost** and **Temperature override** are read-only observations from scheduled polls.
+
+The manager checks the enrolled identity and reads the bridge's time-limited position observation in its support log. With builds 9–16 it reads the valve state, opening, targets and identity directly instead. A missing or inconsistent result becomes unknown. If closure is required, check power, mounting, calibration, signal and faults. For a valve-only TRV intended to be closed, verify its own percentage display and confirm 0% in HA. Keep safety interlocks enabled. A reported percentage cannot prove hydraulic isolation.
 
 ### Use a percentage number
 

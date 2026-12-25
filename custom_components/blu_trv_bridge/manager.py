@@ -68,6 +68,7 @@ class Manager:
         self.inventories = {}
         self.discovery_attempted = {}
         self.diagnostics = {}
+        self.valve_reports = {}
         self.installing = set()
         self.trv_updates = {}
         self.entry = entry
@@ -181,7 +182,7 @@ class Manager:
             return None if value is NullValue else value
         return attrs.get(path)
 
-    def valve_only_ready(self, node, ep, uid):
+    def valve_only_ready(self, node, ep, uid, *, repeat_close=False):
         """Require live subscriptions for writes, including after a partial interview."""
         endpoint = node.endpoints.get(ep)
         if (
@@ -199,10 +200,22 @@ class Manager:
         return (
             endpoint.get_attribute_value(57, 17) is True
             and endpoint.get_attribute_value(513, 28) == 0
-            and type(opening) is int
-            and 0 <= opening <= 100
+            and (
+                (type(opening) is int and 0 <= opening <= 100)
+                or (repeat_close and self.closing(node, ep))
+            )
             and uid is not None
             and self.reported(node, self.inventory(node), ep, 57, 18) == uid
+        )
+
+    def closing(self, node, ep):
+        attrs = self.inventory(node)
+        # Build 17 can accept a duplicate without enqueuing a second BLE write.
+        return (
+            self.reported(node, attrs, 0, 40, 9) >= 17
+            and self.reported(node, attrs, ep, 129, 4) == 2
+            and self.reported(node, attrs, ep, 129, 5) == 0
+            and self.reported(node, attrs, ep, 129, 7) == 0
         )
 
     def ota_record(self, node):
@@ -267,6 +280,67 @@ class Manager:
     def diagnostic_key(self, node):
         return (self.client.server_info.compressed_fabric_id, node.node_id)
 
+    def valve_signature(self, node):
+        attrs = self.inventory(node)
+        return tuple(
+            (
+                ep,
+                endpoint_uid(attrs, ep),
+                *(
+                    self.reported(node, attrs, ep, c, a)
+                    for c, a in (
+                        (57, 17),
+                        (57, 18),
+                        (129, 4),
+                        (129, 5),
+                        (129, 6),
+                        (129, 7),
+                    )
+                ),
+            )
+            for ep in self.trv_endpoints(node, attrs)
+            if ep in node.endpoints
+        )
+
+    async def read_legacy_positions(self, node, signature):
+        # Older S3 builds can publish an immediate echo during motion. Confirm
+        # state, targets and identity together, even if a subscription missed a report.
+        paths = [
+            f"{ep}/{suffix}"
+            for ep, uid, *_ in signature
+            if uid
+            for suffix in ("57/17", "57/18", "129/4", "129/5", "129/6", "129/7")
+        ]
+        if not paths:
+            return {}
+        async with asyncio.timeout(5):
+            if getattr(self.client.server_info, "schema_version", 0) >= 14 and hasattr(
+                self.client, "read"
+            ):
+                report = await self.client.read(node.node_id, attribute_paths=paths)
+                values = report.attributes
+            else:
+                values = await self.client.read_attribute(node.node_id, paths)
+        if not isinstance(values, dict):
+            return {}
+        levels = {}
+        for ep, uid, *_ in signature:
+            state = values.get(f"{ep}/129/4")
+            level = values.get(f"{ep}/129/6")
+            if (
+                uid
+                and values.get(f"{ep}/57/18") == uid
+                and values.get(f"{ep}/57/17") is True
+                and type(level) is int
+                and 0 <= level <= 100
+                and type(state) is int
+                and state == int(level > 0)
+                and values.get(f"{ep}/129/5", False) is None
+                and values.get(f"{ep}/129/7", False) is None
+            ):
+                levels[ep, uid] = level
+        return levels
+
     async def refresh_diagnostics(self, node):
         key = self.diagnostic_key(node)
         now = monotonic()
@@ -277,14 +351,22 @@ class Manager:
         ):
             self.trv_updates.pop(key, None)
             self.diagnostics.pop(key, None)
+            self.valve_reports.pop(key, None)
             return
+        signature = self.valve_signature(node)
         previous = self.diagnostics.get(key)
-        if previous and previous[0] is node.node_data and now < previous[1]:
+        if (
+            previous
+            and previous[0] is node.node_data
+            and now < previous[1]
+            and self.valve_reports.get(key, (None,))[0] == signature
+        ):
             return
+        self.valve_reports[key] = (signature, {})
         pending = (
             node.node_data,
             now + 20,
-            previous[2] if previous and previous[0] is node.node_data else {},
+            {},
         )
         self.diagnostics[key] = pending
         try:
@@ -300,6 +382,10 @@ class Manager:
             rows = parse_log(result, now)
         except (TypeError, *DEVICE_ERRORS):
             rows = {}
+        levels = {}
+        if self.reported(node, node.node_data.attributes, 0, 40, 9) < 17:
+            with suppress(TypeError, *DEVICE_ERRORS):
+                levels = await self.read_legacy_positions(node, signature)
         staging = trv_update.Staging(None, None, {})
         if self.reported(node, node.node_data.attributes, 0, 40, 9) >= 10:
             try:
@@ -317,6 +403,17 @@ class Manager:
             except (TypeError, *DEVICE_ERRORS):
                 pass
         if self.diagnostics.get(key) is pending:
+            if (
+                not node.available
+                or not self.client.connection.connected
+                or node.node_data is not pending[0]
+                or key != self.diagnostic_key(node)
+                or signature != self.valve_signature(node)
+            ):
+                self.diagnostics.pop(key, None)
+                self.valve_reports.pop(key, None)
+                return
+            self.valve_reports[key] = (signature, levels)
             self.trv_updates[key] = (node.node_data, staging)
             self.diagnostics[key] = (node.node_data, now + 20, rows)
             self.schedule_local_staging(node, key, staging)
@@ -419,6 +516,10 @@ class Manager:
                 continue
             children = []
             a = self.inventory(n)
+            signature, levels = self.valve_reports.get(
+                self.diagnostic_key(n), (None, {})
+            )
+            confirmed = signature == self.valve_signature(n)
             for ep in self.trv_endpoints(n, a):
 
                 def val(c, field, attrs=a, endpoint=ep, node=n):
@@ -436,6 +537,26 @@ class Manager:
                     and monotonic() < cached[1] + 5
                     else None
                 )
+                opening = None
+                valve = diag.valve if diag else None
+                if (
+                    state
+                    and self.client.connection.connected
+                    and val(57, 18) == endpoint_uid(a, ep)
+                ):
+                    if not self.supports_maintenance(n):
+                        opening = val(129, 6)
+                    elif (
+                        confirmed
+                        and cached
+                        and cached[0] is n.node_data
+                        and monotonic() < cached[1] + 5
+                    ):
+                        if valve is not None:
+                            if monotonic() < valve.valid_until:
+                                opening = valve.level
+                        else:
+                            opening = levels.get((ep, endpoint_uid(a, ep)))
                 offers = self.trv_updates.get(self.diagnostic_key(n))
                 offer = (
                     offers[1].rows.get((ep, endpoint_uid(a, ep)))
@@ -491,10 +612,28 @@ class Manager:
                                 "calibration_request": None,
                             }
                         ),
-                        valve_only_ready=self.valve_only_ready(
-                            n, ep, endpoint_uid(a, ep)
+                        valve_only_ready=opening is not None
+                        and self.valve_only_ready(n, ep, endpoint_uid(a, ep)),
+                        closing=bool(
+                            state
+                            and self.supports_maintenance(n)
+                            and self.closing(n, ep)
                         ),
-                        position=val(129, 6) if state else None,
+                        position=opening,
+                        position_receipt={
+                            "target": valve.target,
+                            "stage": valve.stage,
+                            "result": valve.result,
+                        }
+                        if valve and valve.stage != "none"
+                        else None,
+                        valve_settings={
+                            "minimum": valve.minimum,
+                            "boost": valve.boost,
+                            "override": valve.override,
+                        }
+                        if valve and state and monotonic() < diag.health_until
+                        else None,
                         temperature=scale(val(1026, 0), 100) if state else None,
                         battery=scale(val(47, 12), 2) if state else None,
                         mode=val(513, 28) if state else None,
@@ -661,7 +800,12 @@ class Manager:
             node, ep = self.trv(key)
             if valve_only_fabric is not None and (
                 str(self.client.server_info.compressed_fabric_id) != valve_only_fabric
-                or not self.valve_only_ready(node, ep, key.split("/", 2)[2])
+                or not self.valve_only_ready(
+                    node,
+                    ep,
+                    key.split("/", 2)[2],
+                    repeat_close=action == "position" and data.get("value") == 0,
+                )
             ):
                 raise ValueError(
                     "Valve-only mode and confirmed opening required on the original fabric."
@@ -808,6 +952,17 @@ class Manager:
                     value, "°C", self.hass.config.units.temperature_unit
                 )
                 service, args = "set_temperature", {"temperature": temp}
-            await self.hass.services.async_call(
-                domain, service, dict(entity_id=entities[0], **args), blocking=True
-            )
+            if domain == "valve" and not value and self.compatibility:
+                self.compatibility.track_position(key, value, device)
+            if domain == "valve" and value and self.compatibility:
+                await self.compatibility.invalidate_closed(key)
+            try:
+                await self.hass.services.async_call(
+                    domain, service, dict(entity_id=entities[0], **args), blocking=True
+                )
+                if domain == "valve" and value and self.compatibility:
+                    self.compatibility.track_position(key, value, device)
+            finally:
+                if domain == "valve":
+                    # Invalidate even on an ambiguous transport failure. Never retry a write.
+                    self.diagnostics.pop(self.diagnostic_key(node), None)

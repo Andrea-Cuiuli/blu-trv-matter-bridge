@@ -254,7 +254,11 @@ async def test():
                 for d in ("valve", "climate")
             ]
             with (
-                patch.object(manager, "registry_device", return_value=NS(id="bath")),
+                patch.object(
+                    manager,
+                    "registry_device",
+                    return_value=NS(id="bath", name="TRV", name_by_user="Bathroom"),
+                ),
                 patch(
                     "custom_components.blu_trv_bridge.manager.er.async_entries_for_device",
                     return_value=entries,

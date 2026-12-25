@@ -168,7 +168,18 @@ class BridgePanel extends HTMLElement {
           ["Regulator sensor",r.remote == null ? "Unknown" : (r.remote & 1 ? "External" : "Internal")],
           ["Regulator reading",pretty(r.regulator," °C")],["Valve fault",r.fault == null ? "Unknown" : r.fault ? "Problem" : "Clear"],
           ["TRV firmware",pretty(r.firmware)],["Last HA report",r.last_report ? new Date(r.last_report).toLocaleTimeString() : "Unknown"]];
-        if (r.ble_poll && !r.available) {
+        if (r.position_receipt) {
+          const {target,stage,result} = r.position_receipt;
+          const outcome = stage === "verified" && result === 0 ? "Confirmed on delayed read" :
+            "Failed at "+stage+" (code "+result+")";
+          readings.push(["Last completed valve request",target+"% · "+outcome]);
+        }
+        if (r.valve_settings) {
+          const flag = value => value == null ? "Unknown" : value ? "Active" : "Inactive";
+          readings.push(["Minimum opening",pretty(r.valve_settings.minimum,"%")],
+            ["Valve boost",flag(r.valve_settings.boost)],["Temperature override",flag(r.valve_settings.override)]);
+        }
+        if (r.ble_poll && (!r.available || b.version >= 17)) {
           const {step,result,age} = r.ble_poll;
           const label = {waiting:"Waiting for first poll",queued:"Queued",connecting:"Connecting to TRV",security:"Securing the bonded link",
             services:"Discovering GATT services",reading:"Reading TRV attributes",configuring:"Checking TRV settings",

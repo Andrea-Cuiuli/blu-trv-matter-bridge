@@ -5,7 +5,8 @@ import base64
 import re
 from dataclasses import dataclass
 
-POLL_STEPS = {
+# Stable v3 order from format_trv_diagnostics. v2 uses the strings directly.
+POLL_STEPS = (
     "waiting",
     "queued",
     "connecting",
@@ -22,7 +23,80 @@ POLL_STEPS = {
     "ble_unsynced",
     "ble_busy",
     "invalid",
-}
+)
+
+POSITION_STAGES = (
+    "none",
+    "Bluetooth connection",
+    "bond verification",
+    "service discovery",
+    "target read",
+    "opening read",
+    "calibration read",
+    "regulator read",
+    "fault read",
+    "preflight checks",
+    "write submission",
+    "write acknowledgement",
+    "first readback",
+    "delayed readback",
+    "position mismatch",
+    "verified",
+)
+
+
+@dataclass(frozen=True)
+class ValveObservation:
+    level: int | None
+    valid_until: float
+    target: int
+    stage: str
+    result: int
+    minimum: int | None
+    boost: bool | None
+    override: bool | None
+
+    @classmethod
+    def decode(cls, text, now):
+        # 17 hex digits keep four enrollments inside Matter's 400-byte limit.
+        if not re.fullmatch("[0-9a-f]{17}", text):
+            raise ValueError("Invalid valve observation.")
+        level, ttl, target, stage, result, minimum, boost, override = (
+            int(text[a:b], 16)
+            for a, b in (
+                (0, 2),
+                (2, 5),
+                (5, 7),
+                (7, 9),
+                (9, 13),
+                (13, 15),
+                (15, 16),
+                (16, 17),
+            )
+        )
+        if (
+            (level > 100 and level != 255)
+            or ttl > 630
+            or (level == 255 and ttl)
+            or target > 100
+            or stage >= len(POSITION_STAGES)
+            or (stage == 0 and (target or result))
+            or (stage == 15 and result)
+            or (minimum > 99 and minimum != 255)
+            or boost not in (0, 1, 15)
+            or override not in (0, 1, 15)
+        ):
+            raise ValueError("Out-of-range valve observation.")
+        return cls(
+            None if level == 255 else level,
+            now + ttl,
+            target,
+            POSITION_STAGES[stage],
+            result,
+            None if minimum == 255 else minimum,
+            None if boost == 15 else bool(boost),
+            None if override == 15 else bool(override),
+        )
 
 
 @dataclass(frozen=True)
@@ -34,6 +108,7 @@ class Diagnostic:
     signal_until: float
     receipt: int
     poll: tuple[str, int, float] | None = None
+    valve: ValveObservation | None = None
 
     def readings(self, now):
         return {
@@ -72,6 +147,7 @@ def parse_log(response, now):
     if not 1 <= len(lines) <= 5 or lines[0] not in (
         "BLU TRV diagnostics v1",
         "BLU TRV diagnostics v2",
+        "BLU TRV diagnostics v3",
     ):
         raise ValueError("Unrecognized TRV diagnostic log.")
     rows = {}
@@ -79,7 +155,15 @@ def parse_log(response, now):
     for line in lines[1:]:
         fields = line.split()
         poll = None
-        if lines[0] == "BLU TRV diagnostics v2":
+        valve = None
+        if lines[0] == "BLU TRV diagnostics v3":
+            if len(fields) != 12 or not 0 <= int(fields[8]) < len(POLL_STEPS):
+                raise ValueError("Invalid v3 diagnostic record.")
+            valve = ValveObservation.decode(fields.pop(), now)
+            fields[8] = POLL_STEPS[int(fields[8])]
+            for idx in (5, 6):
+                fields[idx] = int(fields[idx]) * 1000
+        if lines[0] != "BLU TRV diagnostics v1":
             if len(fields) != 11:
                 raise ValueError("Invalid TRV link record.")
             step, result, age = fields[8:]
@@ -117,6 +201,7 @@ def parse_log(response, now):
             now + signal_ms / 1000,
             receipt,
             poll,
+            valve,
         )
     return rows
 

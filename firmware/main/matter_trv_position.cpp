@@ -39,6 +39,7 @@ struct Feed {
     bridge::PositionObservation sample;
     bridge::TrvSensorObservation sensors;
     bridge::TrvHealth health;
+    bridge::TrvHealth settings; // Optional registers read only during scheduled polls.
     bridge::TrvFirmware firmware{};
     std::optional<bridge::TrvClimate> climate;
     uint64_t climate_ms = 0;
@@ -46,7 +47,7 @@ struct Feed {
     uint64_t sensor_attempt_ms = 0;
     int8_t link_rssi = bridge::ble_rssi_unavailable;
     uint32_t completions = 0;
-    int last_result = -1;
+    bridge::PositionReceipt receipt;
 };
 std::array<Feed, capacity> feeds;
 portMUX_TYPE feed_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -104,7 +105,9 @@ class PhysicalValve final : public TrvValveCluster {
             admission = CommandAdmission::unavailable;
         else if (feed.health.general_valve_fault(now, stale_ms).value_or(false))
             admission = CommandAdmission::valve_fault;
-        else if (pending_)
+        else if (pending_.duplicate_close(target, feed.completions))
+            return Status::Success; // The same Close is in flight. No second write or deadline extension.
+        else if (pending_.target)
             admission = CommandAdmission::pending;
         else
             admission = queue_matter_position(slot_, d.identity, *level, target);
@@ -117,7 +120,7 @@ class PhysicalValve final : public TrvValveCluster {
                     Valve::StatusCodeEnum::kFailureDueToFault);
             return Status::Busy;
         }
-        completion_at_start_ = feed.completions;
+        pending_.started_at = feed.completions;
         set_pending(target);
         return Status::Success;
     }
@@ -126,17 +129,17 @@ class PhysicalValve final : public TrvValveCluster {
                                                 AttributeValueEncoder &encoder) override {
         switch (request.path.mAttributeId) {
         case Valve::Attributes::TargetLevel::Id:
-            return pending_ ? encoder.Encode(*pending_) : encoder.EncodeNull();
+            return pending_.target ? encoder.Encode(*pending_.target) : encoder.EncodeNull();
         case Valve::Attributes::TargetState::Id:
-            return pending_ ? encoder.Encode(*pending_ ? Valve::ValveStateEnum::kOpen
-                                                       : Valve::ValveStateEnum::kClosed)
-                            : encoder.EncodeNull();
+            return pending_.target ? encoder.Encode(*pending_.target ? Valve::ValveStateEnum::kOpen
+                                                                     : Valve::ValveStateEnum::kClosed)
+                                   : encoder.EncodeNull();
         case Valve::Attributes::CurrentState::Id:
-            if (pending_)
+            if (pending_.target)
                 return encoder.Encode(Valve::ValveStateEnum::kTransitioning);
             [[fallthrough]];
         case Valve::Attributes::CurrentLevel::Id:
-            if (!devices[slot_].last_level)
+            if (pending_.target || !devices[slot_].last_level)
                 return encoder.EncodeNull();
             break;
         case Valve::Attributes::DefaultOpenDuration::Id:
@@ -171,16 +174,18 @@ class PhysicalValve final : public TrvValveCluster {
         }
     }
     void reconcile(const Feed &feed) {
-        if (pending_ && (feed.binding != devices[slot_].identity || feed.completions != completion_at_start_))
+        if (pending_.target &&
+            (feed.binding != devices[slot_].identity || !pending_.active(feed.completions)))
             set_pending(std::nullopt);
     }
+    bool pending() const { return pending_.target.has_value(); }
 
   private:
     size_t slot_;
-    std::optional<uint8_t> pending_;
-    uint32_t completion_at_start_ = 0;
+    bridge::PendingPosition pending_;
     void set_pending(std::optional<uint8_t> value) {
-        pending_ = value;
+        pending_.target = value;
+        NotifyAttributeChanged(Valve::Attributes::CurrentLevel::Id);
         NotifyAttributeChanged(Valve::Attributes::TargetLevel::Id);
         NotifyAttributeChanged(Valve::Attributes::TargetState::Id);
         NotifyAttributeChanged(Valve::Attributes::CurrentState::Id);
@@ -436,11 +441,14 @@ void observe_trv_firmware(size_t slot, const bridge::EnrollmentId &id, const bri
         feeds[slot].firmware = value;
     portEXIT_CRITICAL(&feed_lock);
 }
-void observe_trv_health(size_t slot, const bridge::EnrollmentId &id, const bridge::TrvHealth &health) {
+void observe_trv_health(size_t slot, const bridge::EnrollmentId &id, const bridge::TrvHealth &health,
+                        bool poll) {
     portENTER_CRITICAL(&feed_lock);
     if (slot < capacity && feeds[slot].binding == id &&
         health.observed_ms >= feeds[slot].calibration_read_due) {
         feeds[slot].health = health;
+        if (poll)
+            feeds[slot].settings = health;
         if (feeds[slot].calibration_read_due && health.calibration && health.errors) {
             if (feeds[slot].calibration_receipt == CalibrationReceipt::awaiting_read)
                 feeds[slot].calibration_receipt = *health.calibration == 1 && (*health.errors & 1) == 0
@@ -472,11 +480,11 @@ void expire_trv_position_sample(size_t slot, const bridge::EnrollmentId &id) {
         feeds[slot].sample = {};
     portEXIT_CRITICAL(&feed_lock);
 }
-void finish_matter_position(size_t slot, const bridge::EnrollmentId &id, int result) {
+void finish_matter_position(size_t slot, const bridge::EnrollmentId &id, bridge::PositionReceipt receipt) {
     portENTER_CRITICAL(&feed_lock);
     if (feeds[slot].binding == id) {
         ++feeds[slot].completions;
-        feeds[slot].last_result = result;
+        feeds[slot].receipt = receipt;
     }
     portEXIT_CRITICAL(&feed_lock);
 }
@@ -721,7 +729,8 @@ void show_trv_positions(uint64_t now) {
                         d.reachable && d.last_level ? int(*d.last_level) : -1,
                         d.last_publish ? static_cast<long long>(now - d.last_publish) : -1LL,
                         static_cast<unsigned long>(d.blocked.total()),
-                        static_cast<unsigned long>(feed.completions), feed.last_result,
+                        static_cast<unsigned long>(feed.completions),
+                        feed.completions ? int(feed.receipt.result) : -1,
                         static_cast<unsigned long>(d.reachability_losses),
                         unsigned(matches_enrollment_uid(d.ep, enrollment_uid(d.identity))));
             std::printf("Physical position blocks slot=%u endpoint=%u", unsigned(i), unsigned(d.ep));
@@ -826,7 +835,12 @@ void finish_calibration_request(size_t slot, const bridge::EnrollmentId &id, boo
 
 size_t format_trv_diagnostics(char *buffer, size_t size) {
     const uint64_t now = esp_timer_get_time() / 1000;
-    size_t used = snprintf(buffer, size, "BLU TRV diagnostics v2\n");
+    // Stable v3 order, shared with the manager's maintenance.py decoder.
+    static constexpr const char *steps[] = {"waiting",   "queued",       "connecting",  "security",
+                                            "services",  "reading",      "configuring", "binding",
+                                            "local_key", "scanning",     "advertising", "link_busy",
+                                            "ble_scan",  "ble_unsynced", "ble_busy",    "invalid"};
+    size_t used = snprintf(buffer, size, "BLU TRV diagnostics v3\n");
     if (used >= size)
         return 0;
     for (size_t i = 0; i < capacity; ++i) {
@@ -844,13 +858,31 @@ size_t format_trv_diagnostics(char *buffer, size_t size) {
             trace.observed_ms
                 ? std::min<uint64_t>((now >= trace.observed_ms ? now - trace.observed_ms : 0) / 1000, 65535)
                 : 0;
-        int n = snprintf(buffer + used, size - used, "%u %s %d %d %d %u %u %u %s %d %u\n", unsigned(d.ep),
+        unsigned step = 0;
+        while (step + 1 < std::size(steps) && std::strcmp(steps[step], trace.step))
+            ++step;
+        auto &server = physical_servers<PhysicalValve>[i];
+        const bool settled = current && server.registered && !server.instance.Cluster().pending();
+        const auto &settings = f.settings;
+        const bool have_settings = health && settings.fresh(now, stale_ms);
+        const auto &receipt = f.receipt;
+        // Four 94-byte rows and the header fit the 400-byte diagnostic response.
+        // TTLs round down. The hex suffix carries confirmed level/TTL, command
+        // target/stage/result and the read-only minimum, boost and override flags.
+        int n = snprintf(buffer + used, size - used,
+                         "%u %s %d %d %d %u %u %u %u %d %u %02x%03x%02x%02x%04x%02x%x%x\n", unsigned(d.ep),
                          enrollment_uid(d.identity).data(), health ? f.health.calibration.value_or(-1) : -1,
                          health ? f.health.errors.value_or(-1) : -1,
                          int(rssi.value_or(bridge::ble_rssi_unavailable)),
-                         health ? unsigned(stale_ms - (now - f.health.observed_ms)) : 0,
-                         rssi ? unsigned(stale_ms - (now - f.sensor_attempt_ms)) : 0,
-                         unsigned(f.calibration_receipt), trace.step, trace.result, unsigned(age));
+                         health ? unsigned((stale_ms - (now - f.health.observed_ms)) / 1000) : 0,
+                         rssi ? unsigned((stale_ms - (now - f.sensor_attempt_ms)) / 1000) : 0,
+                         unsigned(f.calibration_receipt), step, trace.result, unsigned(age),
+                         settled ? unsigned(*f.sample.position) : 255u,
+                         settled ? unsigned((stale_ms - (now - f.sample.observed_ms)) / 1000) : 0,
+                         unsigned(receipt.target), unsigned(receipt.stage), unsigned(receipt.result),
+                         have_settings ? unsigned(settings.minimum_opening.value_or(255)) : 255u,
+                         have_settings ? unsigned(settings.boost_active.value_or(15)) : 15u,
+                         have_settings ? unsigned(settings.override_active.value_or(15)) : 15u);
         if (n < 0 || size_t(n) >= size - used)
             return 0;
         used += size_t(n);
