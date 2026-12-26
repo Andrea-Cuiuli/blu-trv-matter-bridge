@@ -63,7 +63,7 @@ with sync_playwright() as playwright:
       window.showExisting=yes=>{b.radiators=yes?[r]:[];return panel.refresh(true);};
       window.bootStatus=(build,ready)=>{b.version=build;b.ready=ready;return panel.refresh(true);};
       window.linkStatus=up=>{Object.assign(r,{available:up,staging_phase:up?"ready":"dns_no_nat64",ble_poll:{step:"security",result:23,age:10}});return panel.refresh(true);};
-      window.receipt=stage=>{Object.assign(r,{position_receipt:{stage,target:0,result:stage==="verified"?0:12},valve_settings:{minimum:12,boost:false,override:null}});return panel.refresh(true);};
+      window.receipt=(stage,target=0,result=stage==="verified"?0:12,position=0)=>{Object.assign(r,{position,position_receipt:{stage,target,result},valve_settings:{minimum:12,boost:false,override:null}});return panel.refresh(true);};
       window.identify=yes=>{r.identified=yes;r.key=yes?'29/11/one':'29/11/';return panel.refresh(true);};
       window.discover=()=>{b.radiators.push({...r,key:'29/12/two',name:'New TRV',mode:4});return panel.refresh(true)};
       document.body.append(panel);
@@ -117,6 +117,20 @@ with sync_playwright() as playwright:
         page.get_by_text("0% · Failed at delayed readback (code 12)")
     ).to_be_visible()
     expect(page.get_by_text("Minimum opening", exact=True)).to_be_visible()
+    page.evaluate("receipt('write acknowledgement',100,7,100)")
+    expect(
+        page.get_by_text("100% · Bluetooth disconnected before acknowledgement (code 7) · Current reading matches")
+    ).to_be_visible()
+    page.evaluate("receipt('write acknowledgement',0,7,null)")
+    expect(page.get_by_text("Current opening unknown", exact=False)).to_be_visible()
+    page.evaluate("receipt('write acknowledgement',0,7,12)")
+    expect(page.get_by_text("Now reporting 12%", exact=False)).to_be_visible()
+    page.evaluate("receipt('delayed readback',0,7,0)")
+    expect(
+        page.get_by_text("0% · Bluetooth disconnected during delayed readback (code 7) · Current reading matches")
+    ).to_be_visible()
+    page.evaluate("receipt('write submission',0,7,0)")
+    expect(page.get_by_text("0% · Failed at write submission (code 7)")).to_be_visible()
     page.evaluate("receipt('verified')")
     expect(page.get_by_text("0% · Confirmed on delayed read")).to_be_visible()
     page.locator("summary").filter(has_text="TRV firmware").click()

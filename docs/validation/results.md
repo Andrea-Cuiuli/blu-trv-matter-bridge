@@ -4,7 +4,13 @@
 
 An enrolled TRV on firmware 1.5.2 remained reachable during an unsuccessful 100% request. The manager showed **Failed at target read (code 10)**, an unknown opening and then a fresh 0% after the next Bluetooth poll. The setpoint was the first missing preflight field. The receipt contains neither raw data nor the results of all other reads. It cannot explain the underlying Bluetooth error or prove the cause of earlier closure failures.
 
-S3 build 19 compiled with the pinned SDK. Host tests exercised 0% to 100% and 100% to 0% decisions without a thermostat setpoint, rejection on loss of each required field and prevention of command replay. The build 18 patch reconstructed the target binary and passed the manager 0.10.3 import test. An isolated HA Core 2026.12.3 run used the stock Shelly integration, the Better Thermostat 2.0.1 adapter and simulated hardware. It covered opening and closure notifications, repeated demands, invalid feedback, availability loss and recovery. Physical Open and Close on build 19 remain to be verified.
+S3 build 19 compiled with the pinned SDK. Host tests exercised 0% to 100% and 100% to 0% decisions without a thermostat setpoint, rejection on loss of each required field and prevention of command replay. The build 18 patch reconstructed the target binary and passed the manager 0.10.3 import test. An isolated HA Core 2026.12.3 run used the stock Shelly integration, the Better Thermostat 2.0.1 adapter and simulated hardware. It covered opening and closure notifications, repeated demands, invalid feedback, availability loss and recovery.
+
+## Lost Bluetooth acknowledgement
+
+After the build 19 upgrade the operator reported a change from 0% to 100% with Better Thermostat left in Heat. The Shelly-compatible number and the bridge both showed 100%. The latest request was for 100% and recorded code 7 while waiting for the write acknowledgement. A later completed Bluetooth poll still showed 100%. The operator confirmed that the TRV display read 100 and the radiator was warming. This verifies the opening and heat delivery for one installation. The disconnect cause and precise caller remain unknown. There was no intervening Off test.
+
+Build 20 host tests cover a lost response after both Open and Close, early echoes, a different settled percentage, missing feedback, stale samples, enrollment isolation and recovery after a failure before submission. A mobile Chromium test checks that the manager distinguishes matching, differing and unknown openings from the historical disconnect. Physical recovery and automatic closure on this build remain to be verified.
 
 The current SDK upgrade and hardware session are recorded in
 [2026-11-24 board bring-up](2026-11-24-board-bringup.md). The original foundation

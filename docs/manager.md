@@ -57,6 +57,12 @@ Manager 0.10.4 watches accepted opening requests through the manager, its number
 
 To check Better Thermostat, observe a normal heating cycle without issuing a separate valve command. Compare its requested percentage with the bridge's delayed result, the native Matter valve's `current_position` and the Shelly-compatible number. Require a later confirmed zero when demand ends. Keep the room guard and shared boiler interlock enabled.
 
+### Bluetooth disconnected before acknowledgement
+
+Code 7 at **write acknowledgement** means the S3 submitted a write and lost the Bluetooth connection before it received a successful reply. The TRV may have moved. **Last completed valve request** keeps this history until another operation finishes or the S3 restarts. **Valve opening** comes from a separate observation. For example, a 100% request can lose its acknowledgement while a later poll reads 100%. The panel then says **Current reading matches**. A later position can also reflect a manual change.
+
+Leave the controls alone and watch **Last TRV Bluetooth poll** for a fresh completed read. Starting with build 20, a submitted write without settled feedback keeps the opening unknown for at least twelve seconds before the bridge can publish a recovery reading. If the opening stays unknown or differs from demand, keep safety interlocks enabled and record the request, poll age, reported opening and any fault. Do not send repeated commands to clear a historical error. A percentage alone cannot verify water flow.
+
 ### Check a valve that does not close
 
 Starting with manager 0.10.2, a Close sent through the manager, its number or its Shelly compatibility endpoint starts a one-minute watch. A repeated Close keeps the original deadline. An unconfirmed closure raises one persistent HA notification per affected TRV on the next manager refresh. Confirmed 0% or a later accepted opening request ends the watch. The watch runs in memory while the manager is loaded. It cannot observe commands sent directly to the Matter valve by another controller. For phone alerts and protection across manager restarts, separately monitor the actual safety interlock in your heating automation.

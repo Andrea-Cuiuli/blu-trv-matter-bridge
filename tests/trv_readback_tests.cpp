@@ -220,17 +220,41 @@ int main() {
     CHECK(!reading.current(valve, 120, 100));
     // A failed Open must immediately withdraw the previous zero. The same
     // enrolled TRV remains reachable only within the original freshness window.
-    reading.invalidate_level();
+    reading.invalidate_level(21, false);
     CHECK(!reading.current(valve, 21, 100));
     CHECK(reading.recent_contact(valve, 21, 100));
     CHECK(!reading.recent_contact(other, 21, 100));
     CHECK(!reading.recent_contact(valve, 19, 100));
-    reading.invalidate_level();
+    reading.invalidate_level(30, false);
     CHECK(reading.recent_contact(valve, 119, 100));
     CHECK(!reading.recent_contact(valve, 120, 100));
     reading = {valve, 120, 12};
-    reading.invalidate_level(); // A failed Close cannot imply 0% either.
+    reading.invalidate_level(121, false); // A failed Close cannot imply 0% either.
     CHECK(reading.recent_contact(valve, 121, 100) && !reading.current(valve, 121, 100));
+    reading.observe(valve, 122, 12); // A preflight failure did not submit a motor write.
+    CHECK(reading.current(valve, 122, 100) == 12);
+    for (uint8_t target : {0, 100}) {
+        const uint8_t before = 100 - target;
+        reading = {valve, 1000, before};
+        reading.invalidate_level(1100, true); // Link lost while waiting for acknowledgement.
+        const auto due = 1100 + position_settle_ms;
+        CHECK(reading.read_after_ms == due);
+        reading.observe(valve, 3100, target);  // The early register may echo the write.
+        reading.invalidate_level(3200, false); // Another failed check cannot shorten the delay.
+        reading.observe(valve, due - 1, target);
+        CHECK(!reading.current(valve, due, 630000));
+        CHECK(reading.observed_ms == 1000);
+        CHECK(!reading.recent_contact(valve, due, 10000));
+        auto mismatch = reading;
+        mismatch.observe(valve, due, before);
+        CHECK(mismatch.current(valve, due, 630000) == before);
+        reading.observe(valve, due, target);
+        CHECK(reading.current(valve, due, 630000) == target);
+        CHECK(!reading.current(other, due, 630000));
+        reading.observe(valve, due - 1, before);
+        CHECK(reading.current(valve, due + 1, 630000) == target);
+        CHECK(reading.read_after_ms == 0);
+    }
     reading = {}; // Restart or enrollment removal drops contact as well.
     CHECK(!reading.recent_contact(valve, 121, 100));
     reading = {valve, 120, 50};

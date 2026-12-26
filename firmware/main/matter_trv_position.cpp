@@ -418,7 +418,7 @@ void observe_trv_position(size_t slot, const bridge::EnrollmentId &id, uint8_t p
         return;
     portENTER_CRITICAL(&feed_lock);
     feeds[slot].binding = id;
-    feeds[slot].sample = {id, now_ms, percent};
+    feeds[slot].sample.observe(id, now_ms, percent);
     portEXIT_CRITICAL(&feed_lock);
 }
 void observe_trv_climate(size_t slot, const bridge::EnrollmentId &id,
@@ -474,10 +474,11 @@ void record_trv_sensor_read(size_t slot, const bridge::EnrollmentId &id,
     }
     portEXIT_CRITICAL(&feed_lock);
 }
-void expire_trv_position_sample(size_t slot, const bridge::EnrollmentId &id) {
+void expire_trv_position_sample(size_t slot, const bridge::EnrollmentId &id, bool submitted) {
+    const uint64_t now = esp_timer_get_time() / 1000;
     portENTER_CRITICAL(&feed_lock);
     if (feeds[slot].binding == id)
-        feeds[slot].sample.invalidate_level();
+        feeds[slot].sample.invalidate_level(now, submitted);
     portEXIT_CRITICAL(&feed_lock);
 }
 void finish_matter_position(size_t slot, const bridge::EnrollmentId &id, bridge::PositionReceipt receipt) {
@@ -710,6 +711,9 @@ void publish_trv_positions() {
                     ++d.reachability_losses;
             }
         }
+        // Leave the BLE worker free for other TRVs while this motor settles.
+        if (bound && now < feed.sample.read_after_ms)
+            continue;
         if (bound && trv_update::status(i, d.identity).state == trv_update::State::confirming &&
             now >= d.next_poll) {
             d.next_poll = now + (queue_position_read(i, d.identity) ? 10000 : 2000);

@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 const vendorUpdate = "https://shelly-api-docs.shelly.cloud/docs-ble/common/#support-over-the-air-firmware-update-ota";
 const pretty = (value, unit = "") => value == null ? "Unknown" : value + unit;
+const valveRequestResult = r => {
+  const {target,stage,result} = r.position_receipt;
+  if (stage === "verified" && result === 0) return "Confirmed on delayed read";
+  // A later poll tells us the current opening, never whether a lost reply was sent.
+  if (result === 7 && ["write acknowledgement","first readback","delayed readback"].includes(stage)) {
+    const when = stage === "write acknowledgement" ? "before acknowledgement" : "during "+stage;
+    const current = !r.available || r.position == null ? "Current opening unknown" :
+      r.position === target ? "Current reading matches" : "Now reporting "+r.position+"%";
+    return "Bluetooth disconnected "+when+" (code 7) · "+current;
+  }
+  return "Failed at "+stage+" (code "+result+")";
+};
 const otaStates = ["Unknown","Idle","Checking","Query delayed","Downloading","Applying","Application delayed","Rolling back","Waiting for user consent"];
 const otaState = code => otaStates[code] || pretty(code);
 const element = (tag, text, css) => {
@@ -169,10 +181,7 @@ class BridgePanel extends HTMLElement {
           ["Regulator reading",pretty(r.regulator," °C")],["Valve fault",r.fault == null ? "Unknown" : r.fault ? "Problem" : "Clear"],
           ["TRV firmware",pretty(r.firmware)],["Last HA report",r.last_report ? new Date(r.last_report).toLocaleTimeString() : "Unknown"]];
         if (r.position_receipt) {
-          const {target,stage,result} = r.position_receipt;
-          const outcome = stage === "verified" && result === 0 ? "Confirmed on delayed read" :
-            "Failed at "+stage+" (code "+result+")";
-          readings.push(["Last completed valve request",target+"% · "+outcome]);
+          readings.push(["Last completed valve request",r.position_receipt.target+"% · "+valveRequestResult(r)]);
         }
         if (r.valve_settings) {
           const flag = value => value == null ? "Unknown" : value ? "Active" : "Inactive";

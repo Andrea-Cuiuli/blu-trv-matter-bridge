@@ -210,9 +210,11 @@ void finish(int result) {
     ble_npl_callout_stop(&position_followup);
     if (writes_position(operation) && bridge::invalidate_position(preflight_verified, verifying_position,
                                                                   snapshot.later_position.has_value()))
-        expire_trv_position_sample(selected_slot, operation == Operation::matter_position
-                                                      ? requested_identity
-                                                      : bindings.slots[selected_slot].identity);
+        expire_trv_position_sample(selected_slot,
+                                   operation == Operation::matter_position
+                                       ? requested_identity
+                                       : bindings.slots[selected_slot].identity,
+                                   snapshot.submitted);
     if (changes_mode(operation) && snapshot.submitted && result)
         observe_trv_climate(selected_slot, requested_identity, std::nullopt);
     if (operation == Operation::matter_setpoint && snapshot.submitted && !setpoint_observed_after_write)
@@ -332,7 +334,8 @@ int position_readback(uint16_t conn, const ble_gatt_error *error, ble_gatt_attr 
         disconnect(*value == position_request.target ? 0 : BLE_HS_EAGAIN);
     } else {
         position_stage = PositionStage::delayed_read;
-        if (ble_npl_callout_reset(&position_followup, ble_npl_time_ms_to_ticks32(12000)) != BLE_NPL_OK)
+        if (ble_npl_callout_reset(&position_followup,
+                                  ble_npl_time_ms_to_ticks32(bridge::position_settle_ms)) != BLE_NPL_OK)
             disconnect(BLE_HS_ENOMEM);
     }
     return 0;

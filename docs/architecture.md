@@ -134,6 +134,15 @@ setpoint is still required for thermostat writes and enrollment. When the bonded
 read already matches an absolute Matter target, the
 bridge verifies it twice without actuating, even if the last published level differed. A command has a 15-second submission
 deadline and is never replayed. Finite-duration commands remain a conformance gap.
+
+The immediate Bluetooth read can echo a movement command. The normal verification
+read follows at least twelve seconds later. If a submitted write loses its reply
+or the verification read, build 20 withholds the percentage for at least twelve
+seconds from the failure. It ignores earlier samples from other operations on that
+TRV, then requests a fresh bonded read. A new measurement reports its own value,
+including any mismatch, without changing the historical command result. The
+waiting period is per enrollment and leaves the radio available to other TRVs.
+
 The bridge has directly enrolled one physically reset TRV into an empty slot
 and verified the regulator change. Closure under the installation's heating
 controls requires separate validation. [Enrollment results](validation/2026-11-27-direct-enrollment.md#first-enrollment-after-a-physical-factory-reset)

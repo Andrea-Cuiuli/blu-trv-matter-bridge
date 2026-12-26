@@ -18,7 +18,7 @@ void show_trv_positions(uint64_t now_ms);
 void observe_trv_position(size_t slot, const bridge::EnrollmentId &source, uint8_t percent, uint64_t now_ms);
 void record_trv_sensor_read(size_t slot, const bridge::EnrollmentId &source,
                             std::optional<bridge::TrvSensorSample> sample, int8_t link_rssi);
-void expire_trv_position_sample(size_t slot, const bridge::EnrollmentId &id);
+void expire_trv_position_sample(size_t slot, const bridge::EnrollmentId &id, bool submitted);
 void invalidate_trv_position(size_t slot);
 esp_err_t remove_trv_endpoint(size_t slot, const bridge::EnrollmentId &id);
 void finish_matter_position(size_t slot, const bridge::EnrollmentId &id, bridge::PositionReceipt receipt);
