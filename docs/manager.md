@@ -11,6 +11,8 @@ The **BLU TRV Bridge** sidebar panel runs on Home Assistant. It uses the existin
 
 Marketplace installs numbered [GitHub Releases](https://github.com/Andrea-Cuiuli/blu-trv-matter-bridge/releases). If **Installed version** shows a commit such as `7353843` and **Latest version** shows `v0.2.1`, HA may say **Up-to-date** because it compares the digits in the commit as a build number. To switch, close the update dialog and open **Settings → Marketplace → BLU TRV Bridge Manager**. On the repository page select **⋮ → Install another version**, choose the numbered release, and select **Install**. Restart Home Assistant, then check that **Installed version** shows the tag. This updates the manager and preserves TRV enrollment. [Marketplace version selection](https://www.home-assistant.io/integrations/marketplace/#installing-another-version)
 
+If a new release is missing from **Settings → Updates**, open **Settings → Marketplace → BLU TRV Bridge Manager → ⋮ → Refresh information**. Check Updates again. The manager and the S3 application have separate install steps.
+
 For a manual installation, copy the complete [blu_trv_bridge directory](../custom_components/blu_trv_bridge) into the HA configuration directory under `custom_components/blu_trv_bridge/`. Restart Home Assistant and add the integration under **Settings → Devices & services**.
 
 HA Core 2026.11.3, its Matter Python client 1.5.5 and the JavaScript Matter Server 9.3.0 are the reference combination. The bridge needs power and its Thread connection. HA can run on another machine. The panel requires no USB passthrough, Shelly account, extra server or network key.
@@ -52,6 +54,14 @@ Starting with manager 0.10.2, a Close sent through the manager, its number or it
 Install the manager before S3 build 17. On that build, an identical pending Close shares the current operation. The opening is unknown during motion. The S3 keeps the immediate read for diagnostics and publishes the settled read taken about twelve seconds later. **Last completed valve request** shows the target and the result of that operation, even if a later manual adjustment has changed **Valve opening**. A failed stage and numeric code help distinguish an incomplete Bluetooth preflight, write rejection, missing readback and a position mismatch. **Minimum opening**, **Valve boost** and **Temperature override** are read-only observations from scheduled polls.
 
 The manager checks the enrolled identity and reads the bridge's time-limited position observation in its support log. With builds 9–16 it reads the valve state, opening, targets and identity directly instead. A missing or inconsistent result becomes unknown. If closure is required, check power, mounting, calibration, signal and faults. For a valve-only TRV intended to be closed, verify its own percentage display and confirm 0% in HA. Keep safety interlocks enabled. A reported percentage cannot prove hydraulic isolation.
+
+### When Better Thermostat reports a missing climate entity
+
+If the same climate entity comes and goes, first check the TRV's **Availability**, **Last TRV Bluetooth poll** and **Last completed valve request**. Copy the readings before restarting. A failed valve operation and a lost connection require different checks.
+
+S3 0.10.3 (build 18) keeps the thermostat reachable while the last authenticated contact is fresh. A failed position check withdraws the opening and schedules a read after about two seconds. A missing opening must never count as zero. If no further contact succeeds, the original 630-second timeout still applies. Manager 0.10.3 asks the stock Shelly integration to reconnect when the enrolled TRV returns. This preserves entity IDs and sends no valve commands.
+
+If the TRV is **Reachable** and its climate is still unavailable, compare the native Matter and compatibility entities and check HA Core logs for the compatibility gateway. If the TRV itself stays unavailable, check the last poll result, power and BLE range. Keep the existing safety interlock enabled.
 
 ### Use a percentage number
 

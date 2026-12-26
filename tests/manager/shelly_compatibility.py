@@ -572,6 +572,9 @@ async def test():
                     manager.diagnostics.clear()
                     await compatibility.refresh()
                     assert compatibility.rows[identity]["position"] == expected
+                    # The stock climate is BT's critical entity. Losing only
+                    # position feedback must never disconnect its RPC session.
+                    assert hass.states.is_state(climate.entity_id, "heat")
                     await until(
                         lambda: (
                             hass.states.get(number.entity_id).state
@@ -710,7 +713,7 @@ async def test():
                         hass.states.get(number.entity_id).state
                         not in ("unavailable", "unknown")
                     ),
-                    timeout=85,  # Stock Shelly automatically reconnects every 60 seconds.
+                    timeout=15,  # A returning endpoint should wake the stock coordinator.
                 )
                 assert float(hass.states.get(alias.entity_id).state) == 0
                 assert float(hass.states.get(number.entity_id).state) == 0
@@ -937,6 +940,34 @@ async def test():
                 await api.rpc("BluTRV.Call", args)
                 assert commands[-1][0] == "close_valve" and len(commands) == 4
                 assert compatibility.rows[identity]["position"] is None
+                # Build 18 withdraws an uncertain level after a command failure,
+                # but the enrolled TRV and its independent climate stay online.
+                node.update_attribute("0/40/9", 18)
+                for field in (4, 5, 6, 7):
+                    node.update_attribute(f"11/129/{field}", None)
+                valve_diagnostic = "ff000000d00170000"
+                await check_position(None)
+                assert hass.states.is_state(climate.entity_id, "heat")
+                assert not compatibility.rows[identity]["valve_only_ready"]
+                for field, value in ((4, 1), (6, 12)):
+                    node.update_attribute(f"11/129/{field}", value)
+                valve_diagnostic = "0c01e000d00170000"
+                await check_position(12)
+                # A real outage still takes both entities offline. The stock
+                # connection returns promptly without waiting for its 60s poll.
+                node.update_attribute("11/57/17", False)
+                await compatibility.refresh()
+                await until(
+                    lambda: hass.states.is_state(climate.entity_id, "unavailable")
+                )
+                assert hass.states.is_state(number.entity_id, "unavailable")
+                node.update_attribute("11/57/17", True)
+                await compatibility.refresh()
+                await until(
+                    lambda: hass.states.is_state(climate.entity_id, "heat"), timeout=15
+                )
+                await check_position(12)
+                assert len(commands) == 4
                 print(
                     "Stock Shelly update entity on renamed TRV: install, progress, build readback, mismatched catalogue and second enrollment passed."
                 )

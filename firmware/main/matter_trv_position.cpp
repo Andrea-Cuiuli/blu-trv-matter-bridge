@@ -477,7 +477,7 @@ void record_trv_sensor_read(size_t slot, const bridge::EnrollmentId &id,
 void expire_trv_position_sample(size_t slot, const bridge::EnrollmentId &id) {
     portENTER_CRITICAL(&feed_lock);
     if (feeds[slot].binding == id)
-        feeds[slot].sample = {};
+        feeds[slot].sample.invalidate_level();
     portEXIT_CRITICAL(&feed_lock);
 }
 void finish_matter_position(size_t slot, const bridge::EnrollmentId &id, bridge::PositionReceipt receipt) {
@@ -673,15 +673,21 @@ void publish_trv_positions() {
             }
         }
         const auto level = bound ? feed.sample.current(d.identity, now, stale_ms) : std::nullopt;
+        const bool reachable = bound && feed.sample.recent_contact(d.identity, now, stale_ms);
+        // A failed command must not take the thermostat and its sensors offline.
+        // Request a new read once on loss of the level, then use normal backoff.
+        if (reachable && d.last_level && !level)
+            d.next_poll = now + 2000;
         server.publish_level(level);
-        server.publish_fault(level ? feed.health.general_valve_fault(now, stale_ms) : std::nullopt);
+        server.publish_fault(reachable ? feed.health.general_valve_fault(now, stale_ms) : std::nullopt);
         auto &power = physical_servers<PhysicalBattery>[i].instance.Cluster();
-        power.publish_alarm(level ? feed.health.battery_low(now, stale_ms) : std::nullopt);
+        power.publish_alarm(reachable ? feed.health.battery_low(now, stale_ms) : std::nullopt);
         publish_sensors(d, power,
-                        level && feed.sensors.fresh(now, stale_ms) ? &*feed.sensors.sample : nullptr);
-        const auto climate = level && now - feed.climate_ms < stale_ms ? feed.climate : std::nullopt;
-        const auto external =
-            level && feed.sensors.fresh(now, stale_ms) ? feed.sensors.sample->external_deci_c : std::nullopt;
+                        reachable && feed.sensors.fresh(now, stale_ms) ? &*feed.sensors.sample : nullptr);
+        const auto climate = reachable && now - feed.climate_ms < stale_ms ? feed.climate : std::nullopt;
+        const auto external = reachable && feed.sensors.fresh(now, stale_ms)
+                                  ? feed.sensors.sample->external_deci_c
+                                  : std::nullopt;
         std::optional<int16_t> regulator_temperature = d.temperature;
         if (external) {
             const int centi = *external * 10;
@@ -693,13 +699,13 @@ void publish_trv_positions() {
             d.temperature ? std::optional<bool>(external.has_value()) : std::nullopt);
         if (level)
             d.last_publish = feed.sample.observed_ms;
-        if (level.has_value() != d.reachable) {
-            LogErrorOnFailure(power.SetStatus(level ? PowerSource::PowerSourceStatusEnum::kActive
-                                                    : PowerSource::PowerSourceStatusEnum::kUnspecified));
-            auto v = esp_matter_bool(level.has_value());
+        if (reachable != d.reachable) {
+            LogErrorOnFailure(power.SetStatus(reachable ? PowerSource::PowerSourceStatusEnum::kActive
+                                                        : PowerSource::PowerSourceStatusEnum::kUnspecified));
+            auto v = esp_matter_bool(reachable);
             if (attribute::update(d.ep, BridgedDeviceBasicInformation::Id,
                                   BridgedDeviceBasicInformation::Attributes::Reachable::Id, &v) == ESP_OK) {
-                d.reachable = level.has_value();
+                d.reachable = reachable;
                 if (!d.reachable)
                     ++d.reachability_losses;
             }
@@ -849,7 +855,7 @@ size_t format_trv_diagnostics(char *buffer, size_t size) {
             continue;
         const auto f = get_feed(i);
         const bool current =
-            d.reachable && f.binding == d.identity && f.sample.current(d.identity, now, stale_ms).has_value();
+            d.reachable && f.binding == d.identity && f.sample.recent_contact(d.identity, now, stale_ms);
         const bool health = current && f.health.fresh(now, stale_ms) && !f.calibration_read_due;
         const auto rssi = current ? bridge::current_ble_rssi(f.link_rssi, f.sensor_attempt_ms, now, stale_ms)
                                   : std::nullopt;
@@ -862,7 +868,8 @@ size_t format_trv_diagnostics(char *buffer, size_t size) {
         while (step + 1 < std::size(steps) && std::strcmp(steps[step], trace.step))
             ++step;
         auto &server = physical_servers<PhysicalValve>[i];
-        const bool settled = current && server.registered && !server.instance.Cluster().pending();
+        const bool settled = current && f.sample.current(d.identity, now, stale_ms).has_value() &&
+                             server.registered && !server.instance.Cluster().pending();
         const auto &settings = f.settings;
         const bool have_settings = health && settings.fresh(now, stale_ms);
         const auto &receipt = f.receipt;

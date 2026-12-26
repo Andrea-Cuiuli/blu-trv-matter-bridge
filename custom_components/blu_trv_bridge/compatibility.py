@@ -161,6 +161,7 @@ class Compatibility:
             except (ValueError, KeyError, AttributeError):
                 rows = {}
             self.check_closures(rows)
+            previous = self.rows
             if self.rows != rows:
                 self.rows = rows
                 async_dispatcher_send(self.hass, UPDATED)
@@ -175,8 +176,27 @@ class Compatibility:
                 if endpoint:
                     row = rows.get(identity)
                     await endpoint.notify(row)
+                    if reachable(row) and not reachable(previous.get(identity)):
+                        self.reconnect_shelly(endpoint)
                     if row and row.get("trv_update_build") and row.get("shelly_device"):
                         self.discover_stock_update(identity, endpoint, row)
+
+    def reconnect_shelly(self, endpoint):
+        """Tell stock Shelly once when this enrolled loopback device returns."""
+        entry = self.hass.config_entries.async_entry_for_domain_unique_id(
+            "shelly", endpoint.mac
+        )
+        if (
+            entry is None
+            or entry.state != ConfigEntryState.LOADED
+            or entry.data.get("host") != HOST
+            or entry.data.get("port") != endpoint.port
+            or self.hass.is_stopping
+        ):
+            return
+        coordinator = getattr(entry.runtime_data, "rpc", None)
+        if coordinator is not None and not coordinator.device.connected:
+            self.hass.async_create_task(coordinator.async_request_refresh())
 
     def discover_stock_update(self, identity, endpoint, row):
         entry = self.hass.config_entries.async_entry_for_domain_unique_id(

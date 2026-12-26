@@ -193,12 +193,28 @@ int main() {
     EnrollmentId valve{1}, other{2};
     PositionObservation reading{};
     CHECK(!reading.current(valve, 20, 100));
+    CHECK(!reading.recent_contact({}, 20, 100));
     reading = {valve, 20, 0};
     CHECK(reading.current(valve, 20, 100) == 0);
     CHECK(!reading.current(other, 20, 100));
     CHECK(!reading.current(valve, 19, 100));
     CHECK(reading.current(valve, 119, 100) == 0);
     CHECK(!reading.current(valve, 120, 100));
+    // A failed Open must immediately withdraw the previous zero. The same
+    // enrolled TRV remains reachable only within the original freshness window.
+    reading.invalidate_level();
+    CHECK(!reading.current(valve, 21, 100));
+    CHECK(reading.recent_contact(valve, 21, 100));
+    CHECK(!reading.recent_contact(other, 21, 100));
+    CHECK(!reading.recent_contact(valve, 19, 100));
+    reading.invalidate_level();
+    CHECK(reading.recent_contact(valve, 119, 100));
+    CHECK(!reading.recent_contact(valve, 120, 100));
+    reading = {valve, 120, 12};
+    reading.invalidate_level(); // A failed Close cannot imply 0% either.
+    CHECK(reading.recent_contact(valve, 121, 100) && !reading.current(valve, 121, 100));
+    reading = {}; // Restart or enrollment removal drops contact as well.
+    CHECK(!reading.recent_contact(valve, 121, 100));
     reading = {valve, 120, 50};
     CHECK(reading.current(valve, 125, 100) == 50);
     reading.position = 101;
