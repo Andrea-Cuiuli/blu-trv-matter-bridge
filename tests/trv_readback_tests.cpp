@@ -124,6 +124,22 @@ int main() {
     CHECK(!invalidate_position(true, true, true));   // retain actual mismatched readback too
     CHECK(!invalidate_position(true, false, false)); // secure read, changed start, no write
     const std::array<std::optional<int>, size_t(TrvReadField::count)> live{400, 18, 1, 160, 0};
+    // Direct Open and Close must work without reading a temperature setpoint.
+    // Model a new secured connection with just the scheduled fields available.
+    TrvPositionWrite::Readings position_fields{};
+    for (size_t i = 0; i < position_fields.size(); ++i) {
+        if (TrvPositionWrite::requires_read(TrvReadField(i)))
+            position_fields[i] = live[i];
+    }
+    CHECK(!TrvPositionWrite::requires_read(TrvReadField::target));
+    CHECK(!TrvPositionWrite::missing_read(position_fields));
+    position_fields[size_t(TrvReadField::position)] = 0;
+    TrvPositionWrite full_open{0, 100, 15000};
+    CHECK(full_open.take(position_fields, 1000) == Decision::write);
+    CHECK(full_open.take(position_fields, 1001) == Decision::reject);
+    position_fields[size_t(TrvReadField::position)] = 100;
+    TrvPositionWrite full_close{100, 0, 15000};
+    CHECK(full_close.take(position_fields, 1000) == Decision::write);
     TrvPositionWrite close{18, 0, 15000};
     CHECK(close.retry_incomplete_read(false, 5000));
     CHECK(!close.retry_incomplete_read(true, 5000));
@@ -163,7 +179,9 @@ int main() {
     for (auto field :
          {TrvReadField::position, TrvReadField::functions, TrvReadField::calibration, TrvReadField::errors}) {
         auto unhealthy = preflight;
+        unhealthy[size_t(TrvReadField::target)].reset();
         unhealthy[size_t(field)].reset();
+        CHECK(TrvPositionWrite::missing_read(unhealthy) == field);
         once = absolute_close;
         CHECK(once.take(unhealthy, 1) == Decision::reject);
     }

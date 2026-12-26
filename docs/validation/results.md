@@ -1,5 +1,11 @@
 # Validation results
 
+## Direct valve commands and missing setpoints
+
+An enrolled TRV on firmware 1.5.2 remained reachable during an unsuccessful 100% request. The manager showed **Failed at target read (code 10)**, an unknown opening and then a fresh 0% after the next Bluetooth poll. The setpoint was the first missing preflight field. The receipt contains neither raw data nor the results of all other reads. It cannot explain the underlying Bluetooth error or prove the cause of earlier closure failures.
+
+S3 build 19 compiled with the pinned SDK. Host tests exercised 0% to 100% and 100% to 0% decisions without a thermostat setpoint, rejection on loss of each required field and prevention of command replay. The build 18 patch reconstructed the target binary and passed the manager 0.10.3 import test. An isolated HA Core 2026.12.3 run used the stock Shelly integration, the Better Thermostat 2.0.1 adapter and simulated hardware. It covered opening and closure notifications, repeated demands, invalid feedback, availability loss and recovery. Physical Open and Close on build 19 remain to be verified.
+
 The current SDK upgrade and hardware session are recorded in
 [2026-11-24 board bring-up](2026-11-24-board-bringup.md). The original foundation
 measurements below are historical and use the earlier toolchain.

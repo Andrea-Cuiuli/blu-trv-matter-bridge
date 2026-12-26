@@ -23,7 +23,8 @@ UPDATED = "blu_trv_bridge_compatibility_updated"
 
 
 @dataclass
-class ClosureWatch:
+class PositionWatch:
+    opening: bool
     deadline: float
     title: str
     notification: str
@@ -43,25 +44,27 @@ class Compatibility:
         self.closed = False
         self.update_discovery = set()
         self.stock_builds = {}
-        self.closures = {}
+        self.position_watches = {}
 
     def track_position(self, key, target, device):
         identity = self.identity(key)
-        if target:
-            self.end_watch(identity)
-        else:
-            # Repeated Close requests must not keep pushing the warning into the future.
-            self.closures.setdefault(
-                identity,
-                ClosureWatch(
-                    monotonic() + 60,
-                    device.name_by_user or device.name or "TRV",
-                    f"blu_trv_bridge_close_{device.id}",
-                ),
-            )
+        opening = target > 0
+        watch = self.position_watches.get(identity)
+        # BT may repeat or vary a positive demand while feedback stays at zero.
+        # Only a change of direction starts a new deadline.
+        if watch and watch.opening == opening:
+            return
+        self.end_watch(identity)
+        direction = "open" if opening else "close"
+        self.position_watches[identity] = PositionWatch(
+            opening,
+            monotonic() + 60,
+            device.name_by_user or device.name or "TRV",
+            f"blu_trv_bridge_{direction}_{device.id}",
+        )
 
     def end_watch(self, identity):
-        watch = self.closures.pop(identity, None)
+        watch = self.position_watches.pop(identity, None)
         if watch and watch.alerted:
             persistent_notification.async_dismiss(self.hass, watch.notification)
 
@@ -75,23 +78,34 @@ class Compatibility:
             if endpoint := self.endpoints.get(identity):
                 await endpoint.notify(row)
 
-    def check_closures(self, rows):
-        for identity, watch in list(self.closures.items()):
+    def check_positions(self, rows):
+        for identity, watch in list(self.position_watches.items()):
             row = rows.get(identity) or {}
             position = row.get("position")
-            if row.get("available") and type(position) is int and position == 0:
+            valid = row.get("available") and type(position) is int and 0 <= position <= 100
+            if valid and (position > 0) == watch.opening:
                 self.end_watch(identity)
             elif not watch.alerted and monotonic() >= watch.deadline:
-                reading = "unknown" if position is None else f"{position}%"
+                reading = f"{position}%" if valid else "unknown"
+                if watch.opening:
+                    title = "Opening unconfirmed"
+                    message = (
+                        f"No positive opening confirmed for a minute. Reported opening is {reading}. "
+                        "This room may stay cold even if other rooms are heating. Check BLU TRV "
+                        "Bridge for the last valve request, Bluetooth poll, regulation and faults. "
+                        "Check thermostat demand and keep heating safety controls enabled."
+                    )
+                else:
+                    title = "Closure unconfirmed"
+                    message = (
+                        f"Closure has been unconfirmed for a minute. Reported opening is {reading}. "
+                        "This may block heating in a shared zone. Check BLU TRV Bridge for the "
+                        "last valve request, Bluetooth poll, battery and faults. If the TRV is "
+                        "in valve-only mode and should be closed, check its dial for 000 and "
+                        "verify 0% in HA. Keep heating safety controls enabled."
+                    )
                 persistent_notification.async_create(
-                    self.hass,
-                    f"Closure has been unconfirmed for a minute. Reported opening is {reading}. "
-                    "This may block heating in a shared zone. Check BLU TRV Bridge for the "
-                    "last valve request, Bluetooth poll, battery and faults. If the TRV is "
-                    "in valve-only mode and should be closed, check its dial for 000 and "
-                    "verify 0% in HA. Keep heating safety controls enabled.",
-                    f"{watch.title} · Closure unconfirmed",
-                    watch.notification,
+                    self.hass, message, f"{watch.title} · {title}", watch.notification
                 )
                 watch.alerted = True
 
@@ -160,7 +174,7 @@ class Compatibility:
                 }
             except (ValueError, KeyError, AttributeError):
                 rows = {}
-            self.check_closures(rows)
+            self.check_positions(rows)
             previous = self.rows
             if self.rows != rows:
                 self.rows = rows

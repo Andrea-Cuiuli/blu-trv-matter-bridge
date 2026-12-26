@@ -637,27 +637,25 @@ void reads_complete() {
         disconnect(BLE_HS_EAUTHEN);
         return;
     }
-    if (writes_position(operation) && successes < first_limit) {
-        if (position_request.retry_incomplete_read(position_retried, esp_timer_get_time() / 1000)) {
-            position_retried = true;
-            reading = successes = 0;
-            portENTER_CRITICAL(&snapshot_lock);
-            snapshot.values = {};
-            snapshot.status.fill(-1);
-            snapshot.preflight_position.reset();
-            portEXIT_CRITICAL(&snapshot_lock);
-            next_read();
-            return;
-        }
-        for (size_t i = 0; i < first_limit; ++i) {
-            if (!snapshot.values[i]) {
-                position_stage = PositionStage(size_t(PositionStage::target) + i);
-                disconnect(snapshot.status[i] > 0 ? snapshot.status[i] : BLE_HS_EBADDATA);
+    if (writes_position(operation)) {
+        if (const auto missing = position_request.missing_read(snapshot.values)) {
+            if (position_request.retry_incomplete_read(position_retried, esp_timer_get_time() / 1000)) {
+                position_retried = true;
+                reading = successes = 0;
+                portENTER_CRITICAL(&snapshot_lock);
+                snapshot.values = {};
+                snapshot.status.fill(-1);
+                snapshot.preflight_position.reset();
+                portEXIT_CRITICAL(&snapshot_lock);
+                next_read();
                 return;
             }
+            const auto i = size_t(*missing);
+            position_stage = PositionStage(size_t(PositionStage::target) + i);
+            disconnect(snapshot.status[i] > 0 ? snapshot.status[i] : BLE_HS_EBADDATA);
+            return;
         }
-    }
-    if (!snapshot.values[position_field] || (!poll && successes < first_limit)) {
+    } else if (!snapshot.values[position_field] || (!poll && successes < first_limit)) {
         disconnect(BLE_HS_EBADDATA);
         return;
     }
@@ -824,12 +822,11 @@ void next_read() {
     if (!active.load() || stopping)
         return;
     while (reading < field_count) {
-        if (writes_position(operation) && reading < first_limit)
-            position_stage = PositionStage(size_t(PositionStage::target) + reading);
         const bool external = reading == size_t(bridge::TrvReadField::external_raw_u16);
         const bool diagnostic = reading >= size_t(bridge::TrvReadField::minimum_opening);
         const bool wanted =
-            external
+            writes_position(operation) ? position_request.requires_read(bridge::TrvReadField(reading))
+            : external
                 ? (operation == Operation::reconnect &&
                    bindings.slots[selected_slot].state == bridge::EnrollmentState::verified && secure_peer())
             : diagnostic ? operation == Operation::position
@@ -839,6 +836,8 @@ void next_read() {
             ++reading;
             continue;
         }
+        if (writes_position(operation))
+            position_stage = PositionStage(size_t(PositionStage::target) + reading);
         int err = handles[reading] ? ble_gattc_read(connection, handles[reading], read_value, nullptr)
                                    : BLE_HS_ENOENT;
         if (err == 0)

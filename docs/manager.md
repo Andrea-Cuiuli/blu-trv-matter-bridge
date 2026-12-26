@@ -47,6 +47,16 @@ Open **Regulator room sensor**, select a sensor by name and area, then select **
 
 **Heating controls** uses the native HA valve and climate services. **Open TRV device** opens the TRV's entities, history and automations. **Last HA report** timestamps an HA entity change. Use **Last TRV Bluetooth poll** on S3 build 17 to check the scheduled downstream read independently.
 
+### Check a valve that does not open
+
+When a room calls for heat, compare the room thermostat's demand with **Valve opening** and **Last completed valve request**. A shared zone can be heating another room while this TRV is closed. **Unknown** followed by **0%** after a failed request means the bridge withheld the previous reading and later measured zero. The requested percentage alone cannot confirm movement.
+
+On S3 builds 17 and 18, **Failed at target read (code 10)** means the bridge could not use the TRV temperature setpoint data before submitting a position command. S3 0.10.4 (build 19) reads only the four valve control fields for direct Open and Close. No change to the TRV's temperature settings is needed. If a failure persists, record the new stage, code, poll result and actual opening before restarting.
+
+Manager 0.10.4 watches accepted opening requests through the manager, its number and Shelly compatibility. It creates a persistent HA notification if no positive opening has been confirmed after one minute. Repeated positive requests share the deadline. A confirmed positive percentage or a new Close ends the watch. This detects a valve staying closed or unknown. Compare the delayed result with the actual request to check the exact percentage. The watch runs in memory and does not send phone messages by itself.
+
+To check Better Thermostat, observe a normal heating cycle without issuing a separate valve command. Compare its requested percentage with the bridge's delayed result, the native Matter valve's `current_position` and the Shelly-compatible number. Require a later confirmed zero when demand ends. Keep the room guard and shared boiler interlock enabled.
+
 ### Check a valve that does not close
 
 Starting with manager 0.10.2, a Close sent through the manager, its number or its Shelly compatibility endpoint starts a one-minute watch. A repeated Close keeps the original deadline. An unconfirmed closure raises one persistent HA notification per affected TRV on the next manager refresh. Confirmed 0% or a later accepted opening request ends the watch. The watch runs in memory while the manager is loaded. It cannot observe commands sent directly to the Matter valve by another controller. For phone alerts and protection across manager restarts, separately monitor the actual safety interlock in your heating automation.

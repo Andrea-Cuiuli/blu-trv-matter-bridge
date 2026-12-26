@@ -57,20 +57,33 @@ struct TrvPositionWrite {
     uint64_t expires_ms = 0;
     PositionPrecondition precondition = PositionPrecondition::match_expected;
 
+    // The thermostat setpoint is independent of direct valve control. Use the
+    // same field list for scheduling, retry and the final admission check.
+    using Readings = std::array<std::optional<int>, size_t(TrvReadField::count)>;
+    static constexpr bool requires_read(TrvReadField field) {
+        return field == TrvReadField::position || field == TrvReadField::calibration ||
+               field == TrvReadField::functions || field == TrvReadField::errors;
+    }
+    static std::optional<TrvReadField> missing_read(const Readings &values) {
+        for (size_t i = 0; i < values.size(); ++i)
+            if (requires_read(TrvReadField(i)) && !values[i])
+                return TrvReadField(i);
+        return std::nullopt;
+    }
+
     // Only missing reads can be repeated, once, on the same secured link.
     // take() consumes the deadline even on rejection, so a write cannot replay.
     bool retry_incomplete_read(bool retried, uint64_t now_ms) const {
         return !retried && now_ms < expires_ms;
     }
 
-    PositionDecision take(const std::array<std::optional<int>, size_t(TrvReadField::count)> &values,
-                          uint64_t now_ms) {
+    PositionDecision take(const Readings &values, uint64_t now_ms) {
         const uint64_t deadline = expires_ms;
         expires_ms = 0;
         const auto position = values[size_t(TrvReadField::position)];
         const auto functions = values[size_t(TrvReadField::functions)];
-        if (now_ms >= deadline || expected < 0 || expected > 100 || target < 0 || target > 100 || !position ||
-            !functions || (*functions & 1) || values[size_t(TrvReadField::calibration)] != 1 ||
+        if (now_ms >= deadline || expected < 0 || expected > 100 || target < 0 || target > 100 ||
+            missing_read(values) || (*functions & 1) || values[size_t(TrvReadField::calibration)] != 1 ||
             values[size_t(TrvReadField::errors)] != 0)
             return PositionDecision::reject;
         // An absolute Matter command may confirm a target already reached by the valve.

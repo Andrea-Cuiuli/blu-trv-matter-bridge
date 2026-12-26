@@ -127,7 +127,11 @@ the radio is occupied. The target expires when the operation finishes. Confirmed
 levels come from the encrypted TRV reads. Unavailable samples produce a null level.
 The preflight requires a matching enrollment, a disabled regulator, successful
 calibration and clear errors. Each motor write also requires the expected starting
-position. When the bonded read already matches an absolute Matter target, the
+position. Starting with build 19, direct position operations read just the opening,
+calibration, function mask and errors on the secured link. A missing field permits
+one fresh read of the entire set within the submission deadline. A temperature
+setpoint is still required for thermostat writes and enrollment. When the bonded
+read already matches an absolute Matter target, the
 bridge verifies it twice without actuating, even if the last published level differed. A command has a 15-second submission
 deadline and is never replayed. Finite-duration commands remain a conformance gap.
 The bridge has directly enrolled one physically reset TRV into an empty slot

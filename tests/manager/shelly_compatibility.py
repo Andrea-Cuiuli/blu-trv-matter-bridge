@@ -603,27 +603,61 @@ async def test():
                     compatibility.track_position(trv_key, 0, device)
                     clock.return_value = 69
                     compatibility.track_position(trv_key, 0, device)
-                    compatibility.check_closures({})
+                    compatibility.check_positions({})
                     alert.assert_not_called()
                     clock.return_value = 70
-                    compatibility.check_closures(
+                    compatibility.check_positions(
                         {identity: {"available": True, "position": 12}}
                     )
-                    compatibility.check_closures({})
+                    compatibility.check_positions({})
                     alert.assert_called_once()
                     assert "12%" in alert.call_args.args[1]
-                    compatibility.check_closures(
+                    compatibility.check_positions(
                         {identity: {"available": False, "position": 0}}
                     )
                     dismiss.assert_not_called()
-                    compatibility.check_closures(
+                    compatibility.check_positions(
                         {identity: {"available": True, "position": 0}}
                     )
                     dismiss.assert_called_once()
-                    assert identity not in compatibility.closures
+                    assert identity not in compatibility.position_watches
                     compatibility.track_position(trv_key, 0, device)
-                    compatibility.track_position(trv_key, 30, device)
-                    assert identity not in compatibility.closures
+                    compatibility.track_position(trv_key, 100, device)
+                    alert.reset_mock()
+                    dismiss.reset_mock()
+                    # A blocked Open alternates between unknown and a confirmed zero.
+                    clock.return_value = 129
+                    compatibility.check_positions(
+                        {identity: {"available": True, "position": None}}
+                    )
+                    compatibility.track_position(trv_key, 85, device)
+                    alert.assert_not_called()
+                    clock.return_value = 130
+                    compatibility.check_positions(
+                        {identity: {"available": True, "position": 0}}
+                    )
+                    alert.assert_called_once()
+                    assert "Opening unconfirmed" in alert.call_args.args[2]
+                    assert "0%" in alert.call_args.args[1]
+                    for available, level in (
+                        (False, 50), (True, None), (True, True), (True, 0)
+                    ):
+                        compatibility.check_positions(
+                            {identity: {"available": available, "position": level}}
+                        )
+                    alert.assert_called_once()
+                    dismiss.assert_not_called()
+                    compatibility.check_positions(
+                        {identity: {"available": True, "position": 18}}
+                    )
+                    dismiss.assert_called_once_with(hass, alert.call_args.args[3])
+                    assert identity not in compatibility.position_watches
+                    compatibility.track_position(trv_key, 100, device)
+                    compatibility.track_position(trv_key, 0, device)
+                    compatibility.check_positions(
+                        {identity: {"available": True, "position": 0}}
+                    )
+                    assert identity not in compatibility.position_watches
                 client.server_info.schema_version = 15
                 with patch.object(
                     client,
@@ -972,7 +1006,7 @@ async def test():
                     "Stock Shelly update entity on renamed TRV: install, progress, build readback, mismatched catalogue and second enrollment passed."
                 )
                 print(
-                    "Stock HA Shelly config flow, real RPC transport, Shelly climate and number, BT 2.0.0 adapter selection and 20%/Close, confirmed feedback, unavailable state and persistent identity passed."
+                    "Stock HA Shelly config flow, real RPC transport, Shelly climate and number, BT adapter selection and 20%/Close, opening and closure alerts, confirmed feedback, unavailable state and persistent identity passed."
                 )
         finally:
             await compatibility.stop()
